@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import {
   Banknote, Plus, X, Save, Trash2, Check, Download, Calendar,
-  Edit2, ChevronRight, ArrowLeft, Building2
+  Edit2, ChevronRight, ArrowLeft, Building2, Copy
 } from 'lucide-react';
 import {
   useWeeklyPayments, useCreateWeeklyPayment, useDeleteWeeklyPayment,
@@ -10,6 +10,7 @@ import {
 } from '../hooks/useData';
 import { useAuth } from '../contexts/AuthContext';
 import { useModalStore } from '../store/useModalStore';
+import { TableSkeleton } from './common/ClinicalSkeleton';
 
 
 function formatARS(v: number) {
@@ -63,7 +64,7 @@ const PaymentDetail: React.FC<{ payment: any; onBack: () => void }> = ({ payment
   const totalResto = items.reduce((s, i) => s + Number(i.resto || 0), 0);
   const pagados = items.filter(i => i.pagado).length;
   
-  const handleAdd = async () => {
+  const handleAdd = async (keepOpen = false) => {
     const monto = parseFloat(form.monto.replace(/[^\d.,]/g, '').replace(',', '.')) || 0;
     if (!form.concepto.trim() || monto <= 0) return;
     try {
@@ -79,7 +80,11 @@ const PaymentDetail: React.FC<{ payment: any; onBack: () => void }> = ({ payment
         orden: items.length,
       });
       setForm({ concepto: '', monto: '', alias_cbu: '', titular_cuenta: '', nro_factura: '', observaciones: '' });
-      setShowAdd(false);
+      if (keepOpen) {
+        useModalStore.getState().showToast('Pago agregado', 'Podés cargar el siguiente pago.');
+      } else {
+        setShowAdd(false);
+      }
     } catch (err: any) {
       useModalStore.getState().showAlert('Error', err?.message || 'No se pudo guardar el pago.');
     }
@@ -241,19 +246,32 @@ const PaymentDetail: React.FC<{ payment: any; onBack: () => void }> = ({ payment
         </button>
       </div>
 
-      {/* KPIs */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="light-card p-4">
-          <p className="text-xs font-bold text-gray-500 mb-1">Total a Pagar</p>
-          <p className="text-xl font-black font-mono text-gray-800">{formatARS(total)}</p>
+      {/* KPIs Mesa de Tesorería */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        <div className="kpi-card border-l-4 border-l-ecar-blue">
+          <p className="text-xs font-bold text-slate-500 mb-1">Total Planilla</p>
+          <p className="text-xl font-black font-mono text-slate-900 tabular-nums">{formatARS(total)}</p>
         </div>
-        <div className="light-card p-4">
-          <p className="text-xs font-bold text-gray-500 mb-1">Restos Pendientes</p>
-          <p className="text-xl font-black font-mono text-amber-600">{formatARS(totalResto)}</p>
+        <div className="kpi-card border-l-4 border-l-emerald-500">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500 mb-1">
+            <span>Progreso de Pagos</span>
+            <span className="font-mono text-emerald-700 tabular-nums">
+              {items.length > 0 ? Math.round((pagados / items.length) * 100) : 0}%
+            </span>
+          </div>
+          <p className="text-xl font-black font-mono text-emerald-700 tabular-nums">
+            {pagados} <span className="text-sm font-medium text-slate-400">/ {items.length} ítems</span>
+          </p>
+          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-2">
+            <div
+              className="h-full bg-emerald-500 rounded-full transition-all"
+              style={{ width: `${items.length > 0 ? (pagados / items.length) * 100 : 0}%` }}
+            />
+          </div>
         </div>
-        <div className="light-card p-4">
-          <p className="text-xs font-bold text-gray-500 mb-1">Pagados</p>
-          <p className="text-xl font-black font-mono text-green-600">{pagados} / {items.length}</p>
+        <div className="kpi-card border-l-4 border-l-amber-500">
+          <p className="text-xs font-bold text-slate-500 mb-1">Restos / Saldos Pendientes</p>
+          <p className="text-xl font-black font-mono text-amber-600 tabular-nums">{formatARS(totalResto)}</p>
         </div>
       </div>
 
@@ -326,10 +344,18 @@ const PaymentDetail: React.FC<{ payment: any; onBack: () => void }> = ({ payment
                 <input value={form.observaciones} onChange={e => setForm({ ...form, observaciones: e.target.value })} placeholder="CANCELACIÓN, etc." className="w-full px-4 py-2.5 border rounded-xl text-sm bg-gray-50 focus:bg-white focus:ring-2 ring-ecar-blueLight transition-all" />
               </div>
             </div>
-            <div className="flex gap-3 justify-end pt-3 border-t mt-4">
-              <button onClick={() => setShowAdd(false)} className="px-5 py-2.5 rounded-xl text-sm font-bold text-gray-600 hover:bg-gray-100">Cancelar</button>
-              <button onClick={handleAdd} disabled={!form.concepto.trim() || !form.monto || createItem.isPending} className="btn-primary">
-                <Save size={16} /> Guardar Pago
+            <div className="flex flex-wrap gap-2.5 justify-end pt-3 border-t mt-4">
+              <button onClick={() => setShowAdd(false)} className="px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer">Cancelar</button>
+              <button
+                type="button"
+                onClick={() => handleAdd(true)}
+                disabled={!form.concepto.trim() || !form.monto || createItem.isPending}
+                className="btn-secondary text-xs py-2 px-3.5 disabled:opacity-50 cursor-pointer"
+              >
+                <Plus size={14} /> Guardar y cargar otro
+              </button>
+              <button onClick={() => handleAdd(false)} disabled={!form.concepto.trim() || !form.monto || createItem.isPending} className="btn-primary text-xs py-2 px-4 cursor-pointer">
+                <Save size={15} /> Guardar Pago
               </button>
             </div>
           </div>
@@ -410,44 +436,65 @@ const PaymentDetail: React.FC<{ payment: any; onBack: () => void }> = ({ payment
       )}
 
       {/* Table */}
-      <div className="light-card overflow-hidden">
+      <div className="light-card-flat overflow-hidden">
         {isLoading ? (
-          <div className="text-center py-16"><div className="w-8 h-8 border-3 border-gray-200 border-t-ecar-blue rounded-full animate-spin mx-auto" /></div>
+          <TableSkeleton rows={5} cols={7} />
         ) : items.length === 0 ? (
-          <div className="text-center py-16 text-gray-400 text-sm">Sin ítems. Agregá pagos o importá desde gastos operativos.</div>
+          <div className="text-center py-14 text-slate-400 text-sm">Sin ítems. Agregá pagos o importá desde gastos operativos.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-slate-800 text-white">
-                  <th className="text-left text-[10px] uppercase tracking-wider font-bold">Empresa / Concepto</th>
-                  <th className="text-right text-[10px] uppercase tracking-wider font-bold">Monto</th>
-                  <th className="text-center text-[10px] uppercase tracking-wider font-bold">Alias o CBU</th>
-                  <th className="text-left text-[10px] uppercase tracking-wider font-bold">Titular Cuenta</th>
-                  <th className="text-left text-[10px] uppercase tracking-wider font-bold">Factura / Periodo</th>
-                  <th className="text-right text-[10px] uppercase tracking-wider font-bold">Resto</th>
-                  <th className="text-left text-[10px] uppercase tracking-wider font-bold">Observaciones</th>
-                  <th className="text-center text-[10px] uppercase tracking-wider font-bold">Acciones</th>
+            <table className="data-table">
+              <thead className="sticky-thead">
+                <tr>
+                  <th>Empresa / Concepto</th>
+                  <th className="text-right">Monto</th>
+                  <th>Alias o CBU</th>
+                  <th>Titular Cuenta</th>
+                  <th>Factura / Periodo</th>
+                  <th className="text-right">Resto</th>
+                  <th>Observaciones</th>
+                  <th className="text-center">Acciones</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map(item => {
                   const isPartial = item.pagado && Number(item.resto) > 0;
                   return (
-                    <tr key={item.id} className={`hover:bg-gray-50 ${isPartial ? 'bg-amber-50/50' : item.pagado ? 'bg-green-50/30' : ''}`}>
-                      <td className="px-3 py-2.5 font-bold text-xs text-gray-800">
-                        <div className="flex items-center gap-2 flex-wrap pointer-events-none">
-                          {item.source_type === 'gastos_operativos' && <span className="text-[8px] bg-amber-100 text-amber-600 px-1.5 py-0.5 rounded font-bold">GO</span>}
+                    <tr key={item.id} className={`${isPartial ? 'bg-amber-50/40' : item.pagado ? 'bg-emerald-50/30' : ''}`}>
+                      <td className="font-bold text-xs text-slate-800">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {item.source_type === 'gastos_operativos' && <span className="text-[9px] bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded font-bold">GO</span>}
                           {item.concepto}
-                          {isPartial && <span className="badge badge-warning">Pago Parcial</span>}
+                          {isPartial && <span className="badge badge-pending">Parcial</span>}
                         </div>
                       </td>
-                      <td className="text-right font-mono font-bold text-gray-900">{formatARS(Number(item.monto))}</td>
-                      <td className="text-center font-mono font-bold text-xs text-gray-700">{item.alias_cbu || ''}</td>
-                      <td className="text-gray-600 text-xs">{item.titular_cuenta || ''}</td>
-                      <td className="text-gray-600 text-xs font-mono">{item.nro_factura || ''}</td>
-                      <td className={`px-3 py-2.5 text-right font-mono text-xs font-bold ${isPartial ? 'text-amber-600' : 'text-gray-500'}`}>{Number(item.resto) > 0 ? formatARS(Number(item.resto)) : ''}</td>
-                      <td className="text-gray-500 text-xs">{item.observaciones || ''}</td>
+                      <td className="text-right font-mono font-bold text-slate-900 tabular-nums">{formatARS(Number(item.monto))}</td>
+                      <td className="font-mono text-xs text-slate-700">
+                        {item.alias_cbu ? (
+                          <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 px-2 py-1 rounded-md">
+                            <span className="font-semibold select-all">{item.alias_cbu}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(item.alias_cbu);
+                                useModalStore.getState().showToast('Alias / CBU copiado', item.alias_cbu);
+                              }}
+                              className="text-slate-400 hover:text-ecar-blue transition-colors cursor-pointer"
+                              title="Copiar Alias / CBU al portapapeles"
+                            >
+                              <Copy size={12} />
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </td>
+                      <td className="text-slate-600 text-xs">{item.titular_cuenta || '—'}</td>
+                      <td className="text-slate-600 text-xs font-mono">{item.nro_factura || '—'}</td>
+                      <td className={`text-right font-mono text-xs font-bold tabular-nums ${isPartial ? 'text-amber-600' : 'text-slate-400'}`}>
+                        {Number(item.resto) > 0 ? formatARS(Number(item.resto)) : '—'}
+                      </td>
+                      <td className="text-slate-500 text-xs">{item.observaciones || '—'}</td>
                       <td className="text-center px-2">
                         <div className="flex items-center justify-center gap-2">
                           <button 
@@ -480,14 +527,16 @@ const PaymentDetail: React.FC<{ payment: any; onBack: () => void }> = ({ payment
                       </td>
                     </tr>
                 )})}
-                {/* Total row */}
-                <tr className="bg-slate-800 text-white font-bold">
-                  <td className="text-sm uppercase">Total</td>
-                  <td className="text-right font-mono font-black text-sm">{formatARS(total)}</td>
+                {/* Total row clínica */}
+                <tr className="bg-slate-50 border-t-2 border-slate-200 font-bold">
+                  <td className="text-xs uppercase text-slate-700">Total Planilla</td>
+                  <td className="text-right font-mono font-black text-sm text-slate-900 tabular-nums">{formatARS(total)}</td>
                   <td colSpan={3}></td>
-                  <td className="text-right font-mono text-sm">{totalResto > 0 ? formatARS(totalResto) : ''}</td>
-                  <td className={`px-3 py-2.5 text-sm ${pagados === items.length && items.length > 0 ? 'text-green-400' : 'text-amber-400'}`}>
-                    {pagados === items.length && items.length > 0 ? 'Pagado' : 'Pendiente'}
+                  <td className="text-right font-mono text-xs text-amber-700 tabular-nums">{totalResto > 0 ? formatARS(totalResto) : '—'}</td>
+                  <td>
+                    <span className={`badge ${pagados === items.length && items.length > 0 ? 'badge-success' : 'badge-pending'}`}>
+                      {pagados === items.length && items.length > 0 ? 'Completado' : `${pagados}/${items.length} pagados`}
+                    </span>
                   </td>
                   <td></td>
                 </tr>
@@ -630,20 +679,19 @@ export const PaymentsModule: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-slate-800 via-ecar-blueDark to-slate-800 rounded-xl p-6 text-white shadow-lg relative overflow-hidden">
-        <div className="absolute top-0 right-0 p-6 opacity-10"><Banknote size={120} /></div>
-        <div className="relative z-10">
-          <h3 className="font-bold text-2xl flex items-center gap-2"><Banknote size={24} /> Control de Pagos Semanales</h3>
-          <p className="text-ecar-blueLight text-sm mt-1">Planilla de pagos con alias, titulares y exportación PDF — similar a la planilla de Adolfo</p>
+    <div className="space-y-5">
+      {/* Cabecera Clínica Compacta */}
+      <div className="clinical-module-header flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h3 className="font-bold text-lg text-slate-900 flex items-center gap-2">
+            <Banknote size={20} className="text-ecar-blue" /> Control de Pagos Semanales
+          </h3>
+          <p className="text-slate-500 text-xs mt-0.5">
+            Planillas semanales de tesorería con copiado rápido de Alias/CBU y exportación PDF
+          </p>
         </div>
-      </div>
-
-      {/* Actions */}
-      <div className="flex justify-end">
-        <button onClick={() => setShowNew(true)} className="btn-primary">
-          <Plus size={16} /> Nueva Planilla de Pagos
+        <button onClick={() => setShowNew(true)} className="btn-primary text-xs py-2 px-3.5 self-start sm:self-auto cursor-pointer">
+          <Plus size={15} /> Nueva Planilla de Pagos
         </button>
       </div>
 
@@ -681,7 +729,7 @@ export const PaymentsModule: React.FC = () => {
 
       {/* Payments list */}
       {isLoading ? (
-        <div className="text-center py-16"><div className="w-8 h-8 border-3 border-gray-200 border-t-ecar-blue rounded-full animate-spin mx-auto" /></div>
+        <TableSkeleton rows={5} cols={6} />
       ) : payments.length === 0 ? (
         <div className="light-card p-1">
           <Banknote size={48} className="mx-auto text-gray-300 mb-3" />

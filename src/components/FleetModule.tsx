@@ -14,10 +14,12 @@ import {
   useCreateFuelVehicle,
   useDeleteFuelVehicle,
   useFleetMaintenanceOrders,
-  useFuelBatanMovements
+  useFuelBatanMovements,
+  useVehicleDailyReports
 } from '../hooks/useData';
 import { useModalStore } from '../store/useModalStore';
 import { ModalPortal } from './common/ModalPortal';
+import { KpiSkeleton, TableSkeleton } from './common/ClinicalSkeleton';
 import type { FuelVehicle } from '../lib/types';
 import {
   checkVehicleMaintenance,
@@ -128,6 +130,7 @@ export const FleetModule: React.FC = () => {
   const { data: vehicles = [], isLoading } = useFuelVehicles();
   const { data: maintenanceOrders = [] } = useFleetMaintenanceOrders();
   const { data: batanMovements = [] } = useFuelBatanMovements();
+  const { data: dailyReports = [] } = useVehicleDailyReports();
 
   const createVehicle = useCreateFuelVehicle();
   const updateVehicle = useUpdateFuelVehicle();
@@ -476,52 +479,56 @@ export const FleetModule: React.FC = () => {
     setMaintenanceTab('workshop');
   };
 
-  // Render reusable 5 clickable KPI cards (1.1)
+  // Render reusable 5 clickable KPI cards (1.1 — Estética Clínica con Acento Lateral)
   const renderClickableKpiCards = () => (
-    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4">
+    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5">
       <button
         type="button"
         onClick={() => navigateToVehiclesWithFilter('all')}
-        className={`kpi-card text-left cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 ${
-          view === 'vehicles' && vehicleFilter === 'all' ? 'ring-2 ring-ecar-blue !border-ecar-blue' : ''
+        className={`kpi-card border-l-4 border-l-ecar-blue text-left cursor-pointer ${
+          view === 'vehicles' && vehicleFilter === 'all' ? 'ring-2 ring-ecar-blue/40' : ''
         }`}
       >
-        <div className="flex items-center justify-between text-sm font-bold text-gray-500 mb-2">
-          <span className="flex items-center gap-2"><Truck size={16} className="text-slate-500" /> Total Vehículos</span>
-          <ChevronRight size={14} className="text-gray-400" />
+        <div className="flex items-center justify-between text-xs font-bold text-slate-500 mb-1.5">
+          <span className="flex items-center gap-1.5"><Truck size={14} className="text-ecar-blue" /> Total Vehículos</span>
+          <ChevronRight size={13} className="text-slate-400" />
         </div>
-        <p className="text-2xl font-black text-slate-700 font-mono relative z-10">{vehicles.length}</p>
-        <p className="text-[11px] text-gray-400 mt-1">Ver listado y ABM de unidades</p>
+        <p className="text-2xl font-black text-slate-900 font-mono tabular-nums">{vehicles.length}</p>
+        <p className="text-[11px] text-slate-400 mt-0.5">Ver listado y ABM</p>
       </button>
 
       <button
         type="button"
         onClick={() => navigateToVehiclesWithFilter('mant_vencido')}
-        className={`kpi-card text-left cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 ${
-          maintenanceDue.length > 0 ? '!border-red-200 !bg-red-50/70' : ''
-        } ${view === 'vehicles' && vehicleFilter === 'mant_vencido' ? 'ring-2 ring-red-500' : ''}`}
+        className={`kpi-card border-l-4 ${
+          maintenanceDue.length > 0 ? 'border-l-red-500' : 'border-l-emerald-500'
+        } text-left cursor-pointer ${view === 'vehicles' && vehicleFilter === 'mant_vencido' ? 'ring-2 ring-red-500/40' : ''}`}
       >
-        <div className="flex items-center justify-between text-sm font-bold text-gray-500 mb-2">
-          <span className="flex items-center gap-2"><AlertTriangle size={16} className="text-red-500" /> Mant. Vencido</span>
-          <ChevronRight size={14} className="text-red-400" />
+        <div className="flex items-center justify-between text-xs font-bold text-slate-500 mb-1.5">
+          <span className="flex items-center gap-1.5"><AlertTriangle size={14} className={maintenanceDue.length > 0 ? 'text-red-500' : 'text-emerald-500'} /> Mant. Vencido</span>
+          <ChevronRight size={13} className="text-slate-400" />
         </div>
-        <p className="text-2xl font-black text-red-600 font-mono relative z-10">{maintenanceDue.length}</p>
-        <p className="text-[11px] text-red-500/80 mt-1">Filtrar unidades con service vencido</p>
+        <p className={`text-2xl font-black font-mono tabular-nums ${maintenanceDue.length > 0 ? 'text-red-600' : 'text-slate-800'}`}>
+          {maintenanceDue.length}
+        </p>
+        <p className="text-[11px] text-slate-400 mt-0.5">Service vencido</p>
       </button>
 
       <button
         type="button"
         onClick={() => navigateToVehiclesWithFilter('docs_vencidos')}
-        className={`kpi-card text-left cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 ${
-          docsDueVehicles.length > 0 ? '!border-red-200 !bg-red-50/70' : ''
-        } ${view === 'vehicles' && vehicleFilter === 'docs_vencidos' ? 'ring-2 ring-red-500' : ''}`}
+        className={`kpi-card border-l-4 ${
+          docsDueVehicles.length > 0 ? 'border-l-red-500' : 'border-l-emerald-500'
+        } text-left cursor-pointer ${view === 'vehicles' && vehicleFilter === 'docs_vencidos' ? 'ring-2 ring-red-500/40' : ''}`}
       >
-        <div className="flex items-center justify-between text-sm font-bold text-gray-500 mb-2">
-          <span className="flex items-center gap-2"><FileText size={16} className="text-red-500" /> Docs. Vencidos</span>
-          <ChevronRight size={14} className="text-red-400" />
+        <div className="flex items-center justify-between text-xs font-bold text-slate-500 mb-1.5">
+          <span className="flex items-center gap-1.5"><FileText size={14} className={docsDueVehicles.length > 0 ? 'text-red-500' : 'text-emerald-500'} /> Docs. Vencidos</span>
+          <ChevronRight size={13} className="text-slate-400" />
         </div>
-        <p className="text-2xl font-black text-red-600 font-mono relative z-10">{totalExpiredDocsCount}</p>
-        <p className="text-[11px] text-red-500/80 mt-1">
+        <p className={`text-2xl font-black font-mono tabular-nums ${docsDueVehicles.length > 0 ? 'text-red-600' : 'text-slate-800'}`}>
+          {totalExpiredDocsCount}
+        </p>
+        <p className="text-[11px] text-slate-400 mt-0.5">
           {docsDueVehicles.length} {docsDueVehicles.length === 1 ? 'unidad' : 'unidades'} (Seguro / VTV)
         </p>
       </button>
@@ -529,31 +536,31 @@ export const FleetModule: React.FC = () => {
       <button
         type="button"
         onClick={() => navigateToVehiclesWithFilter('prox_7d')}
-        className={`kpi-card text-left cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 ${
-          maintenanceSoon.length > 0 ? '!border-yellow-200 !bg-yellow-50/70' : ''
-        } ${view === 'vehicles' && vehicleFilter === 'prox_7d' ? 'ring-2 ring-amber-500' : ''}`}
+        className={`kpi-card border-l-4 border-l-amber-500 text-left cursor-pointer ${
+          view === 'vehicles' && vehicleFilter === 'prox_7d' ? 'ring-2 ring-amber-500/40' : ''
+        }`}
       >
-        <div className="flex items-center justify-between text-sm font-bold text-gray-500 mb-2">
-          <span className="flex items-center gap-2"><Clock size={16} className="text-yellow-500" /> Próx. 7 días</span>
-          <ChevronRight size={14} className="text-yellow-500" />
+        <div className="flex items-center justify-between text-xs font-bold text-slate-500 mb-1.5">
+          <span className="flex items-center gap-1.5"><Clock size={14} className="text-amber-500" /> Próx. 7 días</span>
+          <ChevronRight size={13} className="text-slate-400" />
         </div>
-        <p className="text-2xl font-black text-yellow-600 font-mono relative z-10">{maintenanceSoon.length}</p>
-        <p className="text-[11px] text-yellow-600/80 mt-1">Próximos por fecha, km u hs</p>
+        <p className="text-2xl font-black text-amber-600 font-mono tabular-nums">{maintenanceSoon.length}</p>
+        <p className="text-[11px] text-slate-400 mt-0.5">Fecha, km u hs</p>
       </button>
 
       <button
         type="button"
         onClick={() => navigateToVehiclesWithFilter('mant_prog')}
-        className={`kpi-card text-left cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 ${
-          view === 'vehicles' && vehicleFilter === 'mant_prog' ? 'ring-2 ring-amber-500 !border-amber-400' : ''
+        className={`kpi-card border-l-4 border-l-sky-500 text-left cursor-pointer ${
+          view === 'vehicles' && vehicleFilter === 'mant_prog' ? 'ring-2 ring-sky-500/40' : ''
         }`}
       >
-        <div className="flex items-center justify-between text-sm font-bold text-gray-500 mb-2">
-          <span className="flex items-center gap-2"><Wrench size={16} className="text-amber-500" /> Con Mant. Prog.</span>
-          <ChevronRight size={14} className="text-gray-400" />
+        <div className="flex items-center justify-between text-xs font-bold text-slate-500 mb-1.5">
+          <span className="flex items-center gap-1.5"><Wrench size={14} className="text-sky-600" /> Con Mant. Prog.</span>
+          <ChevronRight size={13} className="text-slate-400" />
         </div>
-        <p className="text-2xl font-black text-amber-600 font-mono relative z-10">{allMaintenance.length}</p>
-        <p className="text-[11px] text-gray-400 mt-1">Unidades con plan activo</p>
+        <p className="text-2xl font-black text-slate-900 font-mono tabular-nums">{allMaintenance.length}</p>
+        <p className="text-[11px] text-slate-400 mt-0.5">Plan activo</p>
       </button>
     </div>
   );
@@ -613,22 +620,23 @@ export const FleetModule: React.FC = () => {
           <ArrowLeft size={16} className="group-hover:-translate-x-0.5 transition-transform" /> Volver a Flota y Maquinaria
         </button>
 
-        {/* Header and Tabs (3.3 Sin pestaña Neumáticos) */}
-        <div className="bg-gradient-to-r from-ecar-blueDark to-ecar-blue rounded-xl p-6 text-white shadow-lg relative overflow-hidden">
-          <div className="absolute top-0 right-0 p-6 opacity-10"><Wrench size={120} /></div>
-          <div className="relative z-10">
-            <h3 className="font-bold text-2xl flex items-center gap-2"><Wrench size={24} /> Taller y Mantenimiento</h3>
-            <p className="text-ecar-blueLight text-sm mt-1">
+        {/* Header Clínico Compacto y Tabs (3.3 Sin pestaña Neumáticos) */}
+        <div className="clinical-module-header flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 className="font-bold text-lg text-slate-900 flex items-center gap-2">
+              <Wrench size={20} className="text-ecar-blue" /> Taller y Mantenimiento
+            </h3>
+            <p className="text-slate-500 text-xs mt-0.5">
               Control de service preventivo y órdenes de taller vinculadas a Compras
             </p>
           </div>
 
-          <div className="flex gap-4 mt-6 border-b border-blue-400/50 relative z-10">
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 self-start sm:self-auto">
             <button
               type="button"
               onClick={() => setMaintenanceTab('schedule')}
-              className={`pb-2 px-2 text-sm font-bold transition-colors cursor-pointer ${
-                maintenanceTab === 'schedule' ? 'text-white border-b-2 border-white' : 'text-ecar-blueLight hover:text-white'
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                maintenanceTab === 'schedule' ? 'bg-white text-ecar-blue shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               Cronograma Service
@@ -636,13 +644,13 @@ export const FleetModule: React.FC = () => {
             <button
               type="button"
               onClick={() => setMaintenanceTab('workshop')}
-              className={`pb-2 px-2 text-sm font-bold transition-colors flex items-center gap-2 cursor-pointer ${
-                maintenanceTab === 'workshop' ? 'text-white border-b-2 border-white' : 'text-ecar-blueLight hover:text-white'
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                maintenanceTab === 'workshop' ? 'bg-white text-ecar-blue shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <span>Órdenes de Taller</span>
               {pendingOtCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-amber-400 text-slate-900">
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white">
                   {pendingOtCount}
                 </span>
               )}
@@ -1723,75 +1731,327 @@ export const FleetModule: React.FC = () => {
     );
   }
 
-  // ======== 1.1, 1.2 & 1.3: PORTADA DE FLOTA ('overview') — SOLO KPIs + MÓDULOS ========
+  // ======== 1.1, 1.2 & 1.3: PORTADA DE FLOTA ('overview') — CENTRO DE COMANDO BENTO ========
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <div className="w-8 h-8 border-4 border-gray-200 border-t-slate-500 rounded-full animate-spin" />
+      <div className="space-y-5">
+        <KpiSkeleton count={5} />
+        <TableSkeleton rows={4} cols={5} />
       </div>
     );
   }
 
+  const operationalCount = nonBatanVehicles.filter(v => v.vehicle_condition !== 'fuera_de_servicio').length;
+  const availabilityPct =
+    nonBatanVehicles.length > 0 ? Math.round((operationalCount / nonBatanVehicles.length) * 100) : 100;
+  const todayStr = today();
+  const todayReportsList = dailyReports.filter(r => r.report_date === todayStr);
+  const batanPct = Math.min(100, Math.max(0, Math.round((currentBatanStockLiters / 200) * 100)));
+
+  // Top alertas urgentes combinando service vencido + documentación vencida
+  const priorityAlerts = [
+    ...maintenanceDue.map(v => ({
+      id: `maint-${v.id}`,
+      vehicle: v,
+      kind: 'service' as const,
+      reason: checkVehicleMaintenance(v).summary || 'Service vencido',
+    })),
+    ...docsDueVehicles.map(v => {
+      const docs = getVehicleExpiredDocuments(v);
+      return {
+        id: `doc-${v.id}`,
+        vehicle: v,
+        kind: 'doc' as const,
+        reason: docs.map(d => `${d.type} venc. (${d.expiryDate})`).join(' · '),
+      };
+    }),
+  ].slice(0, 5);
+
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-ecar-blueDark to-ecar-blue rounded-xl p-6 text-white shadow-lg relative overflow-hidden">
-        <div className="absolute top-0 right-0 p-6 opacity-10"><Truck size={120} /></div>
-        <div className="relative z-10">
-          <h3 className="font-bold text-2xl flex items-center gap-2"><Truck size={24} /> Flota y Maquinaria</h3>
-          <p className="text-ecar-blueLight text-sm mt-1">
-            Doc PR-GL-01 §4.5 — Registro de vehículos, mantenimiento preventivo y consumo de combustible
+    <div className="space-y-5">
+      {/* Cabecera Clínica Compacta con Acciones Rápidas */}
+      <div className="clinical-module-header flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h3 className="font-bold text-lg text-slate-900 flex items-center gap-2">
+              <Truck size={20} className="text-ecar-blue" /> Flota y Maquinaria
+            </h3>
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">
+              {operationalCount}/{nonBatanVehicles.length} Operativas ({availabilityPct}%)
+            </span>
+          </div>
+          <p className="text-slate-500 text-xs mt-0.5">
+            Doc PR-GL-01 §4.5 — Control operativo de parque automotor, taller preventivo y combustible
           </p>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => {
+              navigateToVehiclesWithFilter('all');
+              setShowNew(true);
+            }}
+            className="btn-secondary text-xs py-2 px-3 flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus size={14} /> Nueva Unidad
+          </button>
+          <button
+            type="button"
+            onClick={() => setView('fuel')}
+            className="btn-primary text-xs py-2 px-3.5 cursor-pointer"
+          >
+            <Fuel size={14} /> Ir a Combustible
+          </button>
         </div>
       </div>
 
       {/* 1.1 Clickable KPI Cards (Drill-down to filtered vehicles list) */}
       {renderClickableKpiCards()}
 
-      {/* 1.2 & 1.3 Sub-modules grid (sin listado inferior y ocultando Choferes por feature flag) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-        <button onClick={() => setView('maintenance')} className="light-card p-6 text-center group cursor-pointer relative">
-          {maintenanceDue.length > 0 && (
-            <span className="absolute top-3 right-3 flex items-center gap-1 px-2 py-0.5 bg-red-500 text-white rounded-full text-[10px] font-bold animate-pulse">
-              <Bell size={10} /> {maintenanceDue.length} HOY
+      {/* 1.2 & 1.3 Sub-modules Bento Cards con micro-métricas vivas */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+        <button
+          type="button"
+          onClick={() => setView('maintenance')}
+          className="light-card border-t-4 border-t-amber-500 p-4 text-left group cursor-pointer flex flex-col justify-between"
+        >
+          <div className="flex items-center justify-between mb-3">
+            <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center group-hover:scale-105 transition-transform">
+              <Wrench size={18} />
+            </div>
+            {maintenanceDue.length > 0 ? (
+              <span className="px-2 py-0.5 bg-red-50 text-red-700 border border-red-200 rounded-full text-[10px] font-bold flex items-center gap-1">
+                <Bell size={10} /> {maintenanceDue.length} venc.
+              </span>
+            ) : (
+              <span className="px-2 py-0.5 bg-slate-100 text-slate-600 rounded-full text-[10px] font-semibold">
+                {pendingOtCount} OTs
+              </span>
+            )}
+          </div>
+          <div>
+            <h4 className="font-bold text-sm text-slate-800 group-hover:text-amber-700 transition-colors">
+              Mantenimiento
+            </h4>
+            <p className="text-xs text-slate-500 mt-0.5">Cronograma y OTs de Taller</p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setView('fuel')}
+          className="light-card border-t-4 border-t-sky-500 p-4 text-left group cursor-pointer flex flex-col justify-between"
+        >
+          <div className="flex items-center justify-between mb-3">
+            <div className="w-9 h-9 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center group-hover:scale-105 transition-transform">
+              <Fuel size={18} />
+            </div>
+            <span className="px-2 py-0.5 bg-sky-50 text-sky-700 border border-sky-200 rounded-full text-[10px] font-bold font-mono tabular-nums">
+              {currentBatanStockLiters} L Batán
             </span>
-          )}
-          <Wrench size={48} className="mx-auto mb-3 text-amber-400 group-hover:text-amber-500 group-hover:scale-110 transition-all relative z-10" />
-          <h4 className="font-bold text-gray-800 mb-1 group-hover:text-amber-700 transition-colors relative z-10">Mantenimiento</h4>
-          <p className="text-sm text-gray-500 relative z-10">Calendario y OTs de Taller</p>
+          </div>
+          <div>
+            <h4 className="font-bold text-sm text-slate-800 group-hover:text-sky-700 transition-colors">
+              Combustible
+            </h4>
+            <p className="text-xs text-slate-500 mt-0.5">Vales, cargas y tickets 58mm</p>
+          </div>
         </button>
 
-        <button onClick={() => setView('fuel')} className="light-card p-6 text-center group cursor-pointer relative">
-          <Fuel size={48} className="mx-auto mb-3 text-sky-400 group-hover:text-sky-500 group-hover:scale-110 transition-all relative z-10" />
-          <h4 className="font-bold text-gray-800 mb-1 group-hover:text-sky-700 transition-colors relative z-10">Combustible</h4>
-          <p className="text-sm text-gray-500 relative z-10">Registro de cargas</p>
+        <button
+          type="button"
+          onClick={() => setView('daily_report')}
+          className="light-card border-t-4 border-t-ecar-blue p-4 text-left group cursor-pointer flex flex-col justify-between"
+        >
+          <div className="flex items-center justify-between mb-3">
+            <div className="w-9 h-9 rounded-lg bg-blue-50 text-ecar-blue flex items-center justify-center group-hover:scale-105 transition-transform">
+              <ClipboardCheck size={18} />
+            </div>
+            <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-[10px] font-bold font-mono tabular-nums">
+              {todayReportsList.length}/{nonBatanVehicles.length} hoy
+            </span>
+          </div>
+          <div>
+            <h4 className="font-bold text-sm text-slate-800 group-hover:text-ecar-blue transition-colors">
+              Parte Diario
+            </h4>
+            <p className="text-xs text-slate-500 mt-0.5">Inspección diaria con QR</p>
+          </div>
         </button>
 
-        <button onClick={() => setView('daily_report')} className="light-card p-6 text-center group cursor-pointer relative">
-          <ClipboardCheck size={48} className="mx-auto mb-3 text-ecar-blue group-hover:text-sky-500 group-hover:scale-110 transition-all relative z-10" />
-          <h4 className="font-bold text-gray-800 mb-1 group-hover:text-ecar-blue transition-colors relative z-10">Parte Diario</h4>
-          <p className="text-sm text-gray-500 relative z-10">Inspección con QR</p>
-        </button>
-
-        <button onClick={() => setView('tracking')} className="light-card p-6 text-center group cursor-pointer relative">
-          <Navigation size={48} className="mx-auto mb-3 text-emerald-400 group-hover:text-emerald-500 group-hover:scale-110 transition-all relative z-10" />
-          <h4 className="font-bold text-gray-800 mb-1 group-hover:text-emerald-700 transition-colors relative z-10">Mapa en Vivo</h4>
-          <p className="text-sm text-gray-500 relative z-10">Rastreo satelital</p>
+        <button
+          type="button"
+          onClick={() => setView('tracking')}
+          className="light-card border-t-4 border-t-emerald-500 p-4 text-left group cursor-pointer flex flex-col justify-between"
+        >
+          <div className="flex items-center justify-between mb-3">
+            <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:scale-105 transition-transform">
+              <Navigation size={18} />
+            </div>
+            <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded-full text-[10px] font-semibold">
+              GPS Activo
+            </span>
+          </div>
+          <div>
+            <h4 className="font-bold text-sm text-slate-800 group-hover:text-emerald-700 transition-colors">
+              Mapa en Vivo
+            </h4>
+            <p className="text-xs text-slate-500 mt-0.5">Ubicación satelital de flota</p>
+          </div>
         </button>
 
         {SHOW_DRIVERS_MODULE && (
-          <button onClick={() => setView('drivers')} className="light-card p-6 text-center group cursor-pointer relative">
-            <Users size={48} className="mx-auto mb-3 text-blue-500 group-hover:text-blue-600 group-hover:scale-110 transition-all relative z-10" />
-            <h4 className="font-bold text-gray-800 mb-1 group-hover:text-blue-700 transition-colors relative z-10">Choferes</h4>
-            <p className="text-sm text-gray-500 relative z-10">Desempeño y KPIs</p>
+          <button
+            type="button"
+            onClick={() => setView('drivers')}
+            className="light-card border-t-4 border-t-blue-500 p-4 text-left group cursor-pointer flex flex-col justify-between"
+          >
+            <div className="flex items-center justify-between mb-3">
+              <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                <Users size={18} />
+              </div>
+            </div>
+            <div>
+              <h4 className="font-bold text-sm text-slate-800">Choferes</h4>
+              <p className="text-xs text-slate-500 mt-0.5">Desempeño y legajos</p>
+            </div>
           </button>
         )}
 
-        <button onClick={() => setView('vehicle_kpis')} className="light-card p-6 text-center group cursor-pointer relative">
-          <Gauge size={48} className="mx-auto mb-3 text-indigo-500 group-hover:text-indigo-600 group-hover:scale-110 transition-all relative z-10" />
-          <h4 className="font-bold text-gray-800 mb-1 group-hover:text-indigo-700 transition-colors relative z-10">KPIs Flota</h4>
-          <p className="text-sm text-gray-500 relative z-10">Análisis de unidades</p>
+        <button
+          type="button"
+          onClick={() => setView('vehicle_kpis')}
+          className="light-card border-t-4 border-t-indigo-500 p-4 text-left group cursor-pointer flex flex-col justify-between"
+        >
+          <div className="flex items-center justify-between mb-3">
+            <div className="w-9 h-9 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center group-hover:scale-105 transition-transform">
+              <Gauge size={18} />
+            </div>
+            <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-full text-[10px] font-semibold">
+              Costos/Km
+            </span>
+          </div>
+          <div>
+            <h4 className="font-bold text-sm text-slate-800 group-hover:text-indigo-700 transition-colors">
+              KPIs Flota
+            </h4>
+            <p className="text-xs text-slate-500 mt-0.5">Rendimiento y eficiencia</p>
+          </div>
         </button>
+      </div>
+
+      {/* Bloque Operativo Bento de 2 Columnas (Aprovecha el espacio inferior con acción inmediata) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Columna Izquierda: Atención Prioritaria Hoy */}
+        <div className="light-card-flat p-4 space-y-3">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+            <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2">
+              <AlertTriangle size={15} className="text-red-500" /> Atención Prioritaria Hoy
+            </h4>
+            <button
+              type="button"
+              onClick={() => setView('maintenance')}
+              className="text-xs font-semibold text-ecar-blue hover:underline cursor-pointer"
+            >
+              Abrir Taller →
+            </button>
+          </div>
+
+          {priorityAlerts.length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-400 flex flex-col items-center gap-1.5">
+              <CheckCircle2 size={22} className="text-emerald-500" />
+              <span className="font-medium text-slate-600">Todo el parque está al día</span>
+              <span>No hay services ni documentos vencidos pendientes.</span>
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {priorityAlerts.map(alert => (
+                <div key={alert.id} className="py-2.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-800 truncate">
+                      {alert.vehicle.code} — <span className="font-medium text-slate-600">{alert.vehicle.description}</span>
+                    </p>
+                    <p className="text-[11px] text-red-600 font-medium truncate mt-0.5">{alert.reason}</p>
+                  </div>
+                  {alert.kind === 'service' ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        handleGenerateWorkOrder(e, alert.vehicle);
+                        setView('maintenance');
+                      }}
+                      className="px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-ecar-blue text-[11px] font-bold shrink-0 cursor-pointer transition-colors"
+                    >
+                      Generar OT
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => navigateToVehiclesWithFilter('docs_vencidos')}
+                      className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold shrink-0 cursor-pointer transition-colors"
+                    >
+                      Revisar
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Columna Derecha: Nivel de Batán BT-001 + Últimos Partes Diarios */}
+        <div className="light-card-flat p-4 space-y-3.5">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+            <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2">
+              <Droplets size={15} className="text-sky-600" /> Reserva de Combustible y Partes Recientes
+            </h4>
+            <button
+              type="button"
+              onClick={() => setView('daily_report')}
+              className="text-xs font-semibold text-ecar-blue hover:underline cursor-pointer"
+            >
+              Ver Partes →
+            </button>
+          </div>
+
+          <div className="bg-slate-50 border border-slate-200/80 rounded-lg p-3 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-slate-700">BT-001 · Recipiente de Combustible</span>
+              <span className="font-mono font-bold text-slate-900 tabular-nums">
+                {currentBatanStockLiters} / 200 L ({batanPct}%)
+              </span>
+            </div>
+            <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  batanPct <= 25 ? 'bg-amber-500' : 'bg-sky-500'
+                }`}
+                style={{ width: `${batanPct}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="divide-y divide-slate-100">
+            {dailyReports.slice(0, 3).map(rep => (
+              <div key={rep.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      rep.has_damage ? 'bg-red-500' : 'bg-emerald-500'
+                    }`}
+                  />
+                  <span className="font-bold text-slate-800">{rep.vehicle?.code || 'Unidad'}</span>
+                  <span className="text-slate-500 truncate">{rep.driver_name}</span>
+                </div>
+                <span className="font-mono text-[11px] text-slate-400 shrink-0 tabular-nums">{rep.report_date}</span>
+              </div>
+            ))}
+            {dailyReports.length === 0 && (
+              <p className="text-xs text-slate-400 py-3 text-center">Sin partes diarios registrados recientemente.</p>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

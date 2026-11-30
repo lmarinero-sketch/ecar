@@ -1,12 +1,21 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   ShoppingCart, Warehouse, Building2, Landmark, Users, HardHat,
   FileText, Target, CheckCircle2, ArrowRight, ShieldAlert, Truck,
   Wrench, HelpCircle, Layers, DollarSign, FileSignature,
   ClipboardCheck, ChevronDown, ChevronUp, Package, Clock, ShieldCheck,
-  AlertTriangle, BookOpen, Banknote, Rocket, CheckSquare, Wallet, PackageCheck
+  AlertTriangle, BookOpen, Banknote, Rocket, CheckSquare, Wallet, PackageCheck, Fuel
 } from 'lucide-react';
 import { useAppStore } from '../store/useStore';
+import {
+  useProjects,
+  useEmployees,
+  useInventoryItems,
+  usePurchaseRequests,
+  usePurchaseOrders,
+  useWeeklyPayments,
+  useFuelVehicles,
+} from '../hooks/useData';
 import type { ModuleId } from '../lib/types';
 
 export type GerenciaKey = 'compras' | 'logistics' | 'obra' | 'finanzas' | 'rrhh';
@@ -83,10 +92,11 @@ const GERENCIA_DATA: Record<GerenciaKey, GerenciaConfig> = {
       { step: '5', title: 'Flota, Mantenimiento & QR', desc: 'Escaneo de QR vehicular, carga de Km, validez VTV, combustible y talleres.', role: 'Chofer / Taller', icon: Wrench, color: 'bg-purple-100 text-purple-700' },
     ],
     tools: [
-      { id: 'purchase_requests', title: 'Pedidos de Obra & Requerimientos', desc: 'Trazabilidad tripartita (Solicitado vs Enviado vs Recibido), despacho y PDFs ECAR.', icon: Package, gradient: 'from-amber-600 to-orange-600' },
-      { id: 'logistics', title: 'Logística de Envíos & Entregas', desc: 'Creación de remitos, asignación de chofer, estado en tránsito y recepción.', icon: Warehouse, gradient: 'from-sky-600 to-blue-600' },
-      { id: 'fleet', title: 'Flota y Maquinaria', desc: 'Registro de vehículos, partes diarios por QR, consumo de fuel y mapa GPS.', icon: Truck, gradient: 'from-blue-600 to-indigo-600' },
-      { id: 'inventory', title: 'Inventario & Pañol (Kardex)', desc: 'Stock físico, descuento automático, auditoría Kardex (quién/cuándo) y reposición.', icon: Package, gradient: 'from-slate-700 to-slate-900' },
+      { id: 'fleet', title: 'Flota y Maquinaria', desc: 'Unidades operativas, alertas de mantenimiento, seguro/VTV y partes QR.', icon: Truck, gradient: 'from-blue-600 to-indigo-600' },
+      { id: 'fuel', title: 'Combustible y Lubricantes', desc: 'Registro de cargas, batanes, tickets térmicos 58mm y validación.', icon: Fuel, gradient: 'from-sky-600 to-blue-700' },
+      { id: 'inventory', title: 'Inventario y Pañol (Kardex)', desc: 'Stock físico, descuento automático, estanterías A–E y herramientas.', icon: Package, gradient: 'from-slate-700 to-slate-900' },
+      { id: 'purchase_requests', title: 'Pedidos de Obra', desc: 'Trazabilidad tripartita (Solicitado vs Enviado vs Recibido) y PDFs ECAR.', icon: PackageCheck, gradient: 'from-amber-600 to-orange-600' },
+      { id: 'logistics', title: 'Logística de Envíos', desc: 'Creación de remitos, asignación de chofer, estado en tránsito y recepción.', icon: Warehouse, gradient: 'from-teal-600 to-emerald-700' },
     ],
     deliverables: [
       { area: 'A Gerencia de Obra', icon: Building2, color: 'bg-amber-50 border-amber-200 text-amber-900', items: ['Materiales despachados a tiempo con remito firmado', 'Remitos PDF y Actas de Recepción con conformidad', 'Maquinaria asignada con parte diario al día'] },
@@ -227,166 +237,267 @@ export const GerenciaLandingModule: React.FC<{ gerenciaKey: GerenciaKey }> = ({ 
   const config = GERENCIA_DATA[gerenciaKey] || GERENCIA_DATA.compras;
   const IconComp = config.icon;
   const [activeFaqIndex, setActiveFaqIndex] = useState<number | null>(null);
+  const [showGuide, setShowGuide] = useState(false);
+
+  const { data: projects = [] } = useProjects();
+  const { data: employees = [] } = useEmployees();
+  const { data: inventoryItems = [] } = useInventoryItems();
+  const { data: purchaseRequests = [] } = usePurchaseRequests();
+  const { data: purchaseOrders = [] } = usePurchaseOrders();
+  const { data: weeklyPayments = [] } = useWeeklyPayments();
+  const { data: vehicles = [] } = useFuelVehicles();
+
+  const liveKpis = useMemo(() => {
+    if (gerenciaKey === 'finanzas') {
+      const openSheets = weeklyPayments.filter((p: any) => p.status !== 'cerrado' && p.status !== 'closed').length;
+      const latestDate = weeklyPayments[0]?.payment_date
+        ? new Date(weeklyPayments[0].payment_date + 'T12:00:00').toLocaleDateString('es-AR')
+        : 'Sin registros';
+      const activeProjects = projects.filter(p => p.status === 'active').length;
+      return [
+        { label: 'Planillas de Pago Registradas', value: String(weeklyPayments.length), sub: `${openSheets} activas / en curso`, border: 'border-l-emerald-600', target: 'payments' as ModuleId },
+        { label: 'Última Fecha de Liquidación', value: latestDate, sub: 'Pagos semanales y jornales', border: 'border-l-blue-600', target: 'worker_payments' as ModuleId },
+        { label: 'Obras Activas en Certificación', value: String(activeProjects), sub: `${projects.length} proyectos totales`, border: 'border-l-indigo-600', target: 'certifications' as ModuleId },
+      ];
+    }
+    if (gerenciaKey === 'logistics') {
+      const lowStock = inventoryItems.filter(i => Number(i.min_stock) > 0 && Number(i.current_stock) <= Number(i.min_stock)).length;
+      const pendingReqs = purchaseRequests.filter((r: any) => r.status === 'pendiente' || r.status === 'solicitado' || r.status === 'en_proceso').length;
+      return [
+        { label: 'Unidades en Flota', value: String(vehicles.length), sub: 'Vehículos, maquinaria y batanes', border: 'border-l-blue-600', target: 'fleet' as ModuleId },
+        { label: 'Artículos en Pañol', value: String(inventoryItems.length), sub: lowStock > 0 ? `${lowStock} bajo stock mínimo` : 'Stock en niveles óptimos', border: lowStock > 0 ? 'border-l-amber-500' : 'border-l-emerald-600', target: 'inventory' as ModuleId },
+        { label: 'Pedidos de Obra Activos', value: String(pendingReqs), sub: `${purchaseRequests.length} pedidos históricos`, border: 'border-l-indigo-600', target: 'purchase_requests' as ModuleId },
+      ];
+    }
+    if (gerenciaKey === 'compras') {
+      const pendingReqs = purchaseRequests.filter((r: any) => r.status === 'pendiente' || r.status === 'solicitado').length;
+      const pendingPOs = purchaseOrders.filter((po: any) => po.status === 'pendiente' || po.status === 'borrador' || po.status === 'emitida').length;
+      const lowStock = inventoryItems.filter(i => Number(i.min_stock) > 0 && Number(i.current_stock) <= Number(i.min_stock)).length;
+      return [
+        { label: 'Solicitudes por Cotizar', value: String(pendingReqs), sub: 'Requerimientos desde Obra/Pañol', border: 'border-l-blue-600', target: 'purchase_requests' as ModuleId },
+        { label: 'Órdenes de Compra (OC/OT)', value: String(purchaseOrders.length), sub: `${pendingPOs} en seguimiento`, border: 'border-l-indigo-600', target: 'purchase_orders' as ModuleId },
+        { label: 'Alertas de Reposición Pañol', value: String(lowStock), sub: 'Ítems en punto de pedido', border: lowStock > 0 ? 'border-l-red-500' : 'border-l-emerald-600', target: 'inventory' as ModuleId },
+      ];
+    }
+    if (gerenciaKey === 'obra') {
+      const activeProjects = projects.filter(p => p.status === 'active').length;
+      const completedProjects = projects.filter(p => p.status === 'completed').length;
+      const activeWorkers = employees.filter(e => e.employment_status === 'active').length;
+      return [
+        { label: 'Obras en Ejecución', value: String(activeProjects), sub: `${completedProjects} finalizadas`, border: 'border-l-amber-500', target: 'wbs' as ModuleId },
+        { label: 'Personal Operativo Activo', value: String(activeWorkers), sub: 'Asignable en Parte Diario', border: 'border-l-blue-600', target: 'field' as ModuleId },
+        { label: 'Pedidos de Materiales', value: String(purchaseRequests.length), sub: 'Trazabilidad Obra – Pañol', border: 'border-l-emerald-600', target: 'purchase_requests' as ModuleId },
+      ];
+    }
+    // rrhh
+    const activeEmp = employees.filter(e => e.employment_status === 'active').length;
+    const drivers = employees.filter(e => e.employment_status === 'active' && e.is_driver).length;
+    return [
+      { label: 'Legajos Activos', value: String(activeEmp), sub: `${employees.length} registrados en total`, border: 'border-l-indigo-600', target: 'rrhh' as ModuleId },
+      { label: 'Conductores Habilitados', value: String(drivers), sub: 'Con licencia registrada', border: 'border-l-blue-600', target: 'rrhh' as ModuleId },
+      { label: 'Liquidaciones Emitidas', value: String(weeklyPayments.length), sub: 'Control de jornales y recibos', border: 'border-l-emerald-600', target: 'worker_payments' as ModuleId },
+    ];
+  }, [gerenciaKey, weeklyPayments, projects, inventoryItems, purchaseRequests, purchaseOrders, vehicles, employees]);
 
   return (
-    <div className="space-y-6 pb-10">
-      {/* Hero Banner */}
-      <div className={`bg-gradient-to-r ${config.gradient} rounded-2xl p-6 md:p-8 text-white shadow-xl relative overflow-hidden`}>
-        <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
-          <IconComp size={180} />
-        </div>
-        <div className="relative z-10 space-y-4 max-w-4xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-white/10 backdrop-blur-md border border-white/20">
-            <span>{config.emoji}</span>
-            <span>{config.gerenciaLabel}</span>
+    <div className="space-y-5 pb-10">
+      {/* Compact Clinical Hub Header */}
+      <div className="clinical-module-header">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 text-ecar-blue border border-blue-100 flex items-center justify-center shrink-0">
+            <IconComp size={20} />
           </div>
-
-          <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-white flex items-center gap-3">
-            {config.title}
-          </h1>
-
-          <p className="text-sm md:text-base text-gray-200 leading-relaxed font-normal">
-            {config.subtitle}
-          </p>
-
-          <div className="pt-2 text-xs text-gray-300 bg-white/5 border border-white/10 rounded-xl p-4 backdrop-blur-sm">
-            <span className="font-bold text-white block mb-1">Visión General del Módulo:</span>
-            {config.overview}
-          </div>
-        </div>
-      </div>
-
-      {/* Grid: Workflow Paso a Paso */}
-      <div className="light-card p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="font-bold text-gray-900 text-lg flex items-center gap-2">
-              <Layers className="text-ecar-blue" size={20} /> Circuito de Trabajo Paso a Paso
-            </h3>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Conocé cómo fluyen las tareas y decisiones dentro de esta Gerencia.
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg font-bold text-slate-900 tracking-tight leading-tight">
+                {config.title}
+              </h1>
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
+                {config.gerenciaLabel}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 truncate mt-0.5">
+              {config.subtitle}
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 pt-2">
-          {config.flowSteps.map((step, idx) => (
-            <div key={idx} className="bg-slate-50 border border-slate-200/80 rounded-xl p-4 space-y-3 relative flex flex-col justify-between hover:shadow-md transition-shadow">
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <div className={`w-8 h-8 rounded-lg ${step.color} font-bold flex items-center justify-center text-xs shadow-sm`}>
-                    {step.step}
-                  </div>
-                  <step.icon size={16} className="text-gray-400" />
-                </div>
-                <h4 className="font-bold text-gray-800 text-xs leading-snug">{step.title}</h4>
-                <p className="text-[11px] text-gray-500 mt-1 leading-relaxed">{step.desc}</p>
-              </div>
-              <div className="pt-2 border-t border-gray-200/60 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                {step.role}
-              </div>
-            </div>
-          ))}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowGuide(v => !v)}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5 ${
+              showGuide
+                ? 'bg-blue-50 text-ecar-blue border-blue-200'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <BookOpen size={14} />
+            <span>{showGuide ? 'Ocultar Guía Operativa' : 'Guía y Circuito del Área'}</span>
+            {showGuide ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
         </div>
       </div>
 
-      {/* Submódulos y Accesos Directos */}
-      <div className="space-y-4">
-        <h3 className="font-bold text-gray-900 text-lg flex items-center gap-2">
-          <Rocket className="text-ecar-blue" size={20} /> Herramientas y Submódulos Activos
-        </h3>
+      {/* Live Executive KPIs */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        {liveKpis.map((kpi, idx) => (
+          <button
+            key={idx}
+            type="button"
+            onClick={() => setActiveModule(kpi.target)}
+            className={`kpi-card p-4 border-l-4 ${kpi.border} text-left hover:border-slate-300 transition-all group`}
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500 mb-1">
+              <span>{kpi.label}</span>
+              <ArrowRight size={14} className="text-slate-300 group-hover:text-ecar-blue group-hover:translate-x-0.5 transition-all" />
+            </div>
+            <p className="text-2xl font-bold text-slate-900 tabular-nums">{kpi.value}</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">{kpi.sub}</p>
+          </button>
+        ))}
+      </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Submódulos y Accesos Directos (Above the Fold) */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider flex items-center gap-2">
+            <Rocket className="text-ecar-blue" size={16} /> Módulos Operativos Directos
+          </h3>
+          <span className="text-xs text-slate-400">{config.tools.length} herramientas disponibles</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {config.tools.map((tool) => (
-            <div
+            <button
               key={tool.id}
+              type="button"
               onClick={() => setActiveModule(tool.id)}
-              className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm hover:shadow-lg transition-all duration-200 cursor-pointer group flex flex-col justify-between relative overflow-hidden"
+              className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs hover:shadow-md hover:border-ecar-blue/40 transition-all duration-150 cursor-pointer group flex flex-col justify-between text-left"
             >
-              <div className="space-y-3">
-                <div className={`w-12 h-12 rounded-xl bg-gradient-to-br ${tool.gradient} text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform`}>
-                  <tool.icon size={24} />
+              <div className="flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 text-ecar-blue border border-blue-100 flex items-center justify-center shrink-0 group-hover:bg-ecar-blue group-hover:text-white transition-colors">
+                  <tool.icon size={20} />
                 </div>
-                <div>
-                  <h4 className="font-bold text-gray-900 text-base group-hover:text-ecar-blue transition-colors flex items-center justify-between">
-                    {tool.title}
-                    <ArrowRight size={16} className="text-gray-400 group-hover:text-ecar-blue group-hover:translate-x-1 transition-all" />
+                <div className="min-w-0 flex-1">
+                  <h4 className="font-bold text-slate-900 text-sm group-hover:text-ecar-blue transition-colors flex items-center justify-between gap-2">
+                    <span className="truncate">{tool.title}</span>
+                    <ArrowRight size={15} className="text-slate-300 group-hover:text-ecar-blue group-hover:translate-x-0.5 transition-all shrink-0" />
                   </h4>
-                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed line-clamp-2">
                     {tool.desc}
                   </p>
                 </div>
               </div>
-
-              <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-end text-xs font-bold text-ecar-blue">
-                Ingresar al Módulo &rarr;
-              </div>
-            </div>
+            </button>
           ))}
         </div>
       </div>
 
-      {/* Interacción con otras Gerencias */}
-      <div className="light-card p-6 space-y-4">
-        <h3 className="font-bold text-gray-900 text-lg flex items-center gap-2">
-          <Users className="text-ecar-blue" size={20} /> Entregables e Interacción Inter-Gerencias
-        </h3>
-        <p className="text-xs text-gray-500">
-          Ninguna gerencia trabaja aislada. Revisa qué información le provee esta gerencia a los demás frentes.
-        </p>
+      {/* Collapsible Process Flow, Deliverables & FAQ */}
+      {showGuide && (
+        <div className="space-y-5 pt-2 animate-in fade-in duration-150">
+          <div className="bg-blue-50/60 border border-blue-100 rounded-xl p-4 text-xs text-slate-700 leading-relaxed">
+            <span className="font-bold text-slate-900 block mb-1">Alcance Operativo de la Gerencia:</span>
+            {config.overview}
+          </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-2">
-          {config.deliverables.map((del, idx) => (
-            <div key={idx} className={`p-5 rounded-2xl border ${del.color} space-y-3`}>
-              <h4 className="font-bold text-sm flex items-center gap-2">
-                <del.icon size={18} /> {del.area}
-              </h4>
-              <ul className="space-y-1.5 text-xs text-gray-700 list-disc pl-4">
-                {del.items.map((item, i) => (
-                  <li key={i}>{item}</li>
-                ))}
-              </ul>
+          {/* Grid: Workflow Paso a Paso */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-2xs">
+            <div>
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <Layers className="text-ecar-blue" size={17} /> Circuito de Trabajo Paso a Paso
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Secuencia estándar de control y trazabilidad dentro de esta Gerencia.
+              </p>
             </div>
-          ))}
-        </div>
-      </div>
 
-      {/* Preguntas Frecuentes FAQ */}
-      <div className="bg-slate-900 text-white rounded-2xl p-6 md:p-8 space-y-4 shadow-lg">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-ecar-blue/30 text-ecar-blueLight flex items-center justify-center">
-            <HelpCircle size={24} />
-          </div>
-          <div>
-            <h3 className="font-bold text-white text-lg">Preguntas Frecuentes & Guía Operativa</h3>
-            <p className="text-xs text-gray-400">Respuestas rápidas a las consultas habituales sobre este módulo.</p>
-          </div>
-        </div>
-
-        <div className="space-y-3 pt-2">
-          {config.faq.map((item, idx) => {
-            const isOpen = activeFaqIndex === idx;
-            return (
-              <div key={idx} className="bg-slate-800/80 border border-slate-700/80 rounded-xl overflow-hidden transition-colors">
-                <button
-                  onClick={() => setActiveFaqIndex(isOpen ? null : idx)}
-                  className="w-full p-4 text-left flex items-center justify-between font-bold text-sm text-gray-200 hover:text-white"
-                >
-                  <span className="flex items-center gap-2">
-                    <span className="text-ecar-blue font-bold">?</span> {item.question}
-                  </span>
-                  {isOpen ? <ChevronUp size={18} className="text-gray-400" /> : <ChevronDown size={18} className="text-gray-400" />}
-                </button>
-                {isOpen && (
-                  <div className="p-4 pt-0 text-xs text-gray-300 leading-relaxed border-t border-slate-700/40 mt-1">
-                    {item.answer}
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-3.5">
+              {config.flowSteps.map((step, idx) => (
+                <div key={idx} className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 space-y-2.5 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className={`w-7 h-7 rounded-lg ${step.color} font-bold flex items-center justify-center text-xs tabular-nums`}>
+                        {step.step}
+                      </div>
+                      <step.icon size={15} className="text-slate-400" />
+                    </div>
+                    <h4 className="font-bold text-slate-800 text-xs leading-snug">{step.title}</h4>
+                    <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">{step.desc}</p>
                   </div>
-                )}
+                  <div className="pt-2 border-t border-slate-200/70 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    {step.role}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Interacción con otras Gerencias */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-2xs">
+            <div>
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <Users className="text-ecar-blue" size={17} /> Entregables e Interacción Inter-Gerencias
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Información auditada que esta gerencia provee al resto de la organización.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {config.deliverables.map((del, idx) => (
+                <div key={idx} className={`p-4 rounded-xl border ${del.color} space-y-2.5`}>
+                  <h4 className="font-bold text-xs flex items-center gap-2">
+                    <del.icon size={16} /> {del.area}
+                  </h4>
+                  <ul className="space-y-1 text-xs text-slate-700 list-disc pl-4">
+                    {del.items.map((item, i) => (
+                      <li key={i}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Preguntas Frecuentes FAQ (Clean Light Clinical Card) */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3.5 shadow-2xs">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-blue-50 text-ecar-blue border border-blue-100 flex items-center justify-center">
+                <HelpCircle size={17} />
               </div>
-            );
-          })}
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm">Preguntas Frecuentes y Criterios Operativos</h3>
+                <p className="text-xs text-slate-500">Consultas rápidas sobre procedimientos del área.</p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {config.faq.map((item, idx) => {
+                const isOpen = activeFaqIndex === idx;
+                return (
+                  <div key={idx} className="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden transition-colors">
+                    <button
+                      type="button"
+                      onClick={() => setActiveFaqIndex(isOpen ? null : idx)}
+                      className="w-full px-4 py-3 text-left flex items-center justify-between font-semibold text-xs text-slate-800 hover:bg-slate-100/80"
+                    >
+                      <span>{item.question}</span>
+                      {isOpen ? <ChevronUp size={16} className="text-slate-400 shrink-0" /> : <ChevronDown size={16} className="text-slate-400 shrink-0" />}
+                    </button>
+                    {isOpen && (
+                      <div className="px-4 pb-3 pt-1 text-xs text-slate-600 leading-relaxed border-t border-slate-200/70 bg-white">
+                        {item.answer}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

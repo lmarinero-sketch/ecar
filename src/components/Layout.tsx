@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useAppStore } from '../store/useStore';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -20,6 +20,7 @@ import { UserProfileModal } from './UserProfileModal';
 import { GlobalOnboarding } from './onboarding/GlobalOnboarding';
 import { useOnboardingStore } from '../store/useOnboardingStore';
 import { HelpCircle } from 'lucide-react';
+import { CommandPaletteModal } from './common/CommandPaletteModal';
 
 /* ─── Icon map ─── */
 const iconMap: Record<ModuleId, React.ElementType> = {
@@ -156,12 +157,13 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
     ],
   },
   {
-    label: 'Ger. Logística', emoji: '📦',
+    label: 'Ger. Logística', emoji: '',
     items: [
       { id: 'logistics_intro', requires: true },
       { id: 'purchase_requests' },
       { id: 'logistics', requires: true },
       { id: 'fleet', requires: true },
+      { id: 'fuel', requires: true },
       { id: 'inventory', requires: true },
       { id: 'tools', requires: true },
     ],
@@ -266,6 +268,18 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const [passwordMsg, setPasswordMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [expandedSections, setExpandedSections] = useState<Record<number, boolean>>({});
   const [subView, setSubView] = useState<{ label: string; onBack: () => void } | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
+
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, []);
 
   const { startTour } = useOnboardingStore();
   const { data: purchaseRequests = [] } = usePurchaseRequests();
@@ -350,16 +364,29 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     }
   }, [activeHidden]);
 
+  const availableModulesForPalette = useMemo(() => {
+    const list: Array<{ id: ModuleId; label: string; section: string }> = [];
+    for (const sec of SIDEBAR_SECTIONS) {
+      for (const item of sec.items || []) {
+        if (isModuleHidden(item.id)) continue;
+        const allowed =
+          item.id === 'user_management' || item.id === 'user_activity'
+            ? isAdmin
+            : !item.requires || hasModule(item.id);
+        if (allowed) {
+          list.push({
+            id: item.id,
+            label: MODULE_LABELS[item.id] || SHORT_LABELS[item.id] || item.id,
+            section: sec.label || 'General',
+          });
+        }
+      }
+    }
+    return list;
+  }, [isAdmin, hasModule, isModuleHidden]);
+
   return (
     <div className="flex h-screen bg-surface-secondary dark:bg-[#0b1329] flex-col md:flex-row overflow-hidden">
-
-      {/* ─── Mobile hamburger ─── */}
-      <button
-        onClick={() => setSidebarOpen(!sidebarOpen)}
-        className="md:hidden fixed top-3.5 left-3.5 z-50 bg-white text-slate-700 p-2 rounded-xl shadow-lg border border-slate-200/80 active:scale-95 transition-transform"
-      >
-        {sidebarOpen ? <X size={18} /> : <Menu size={18} />}
-      </button>
 
       {/* ─── Sidebar ─── */}
       <aside className={`
@@ -422,23 +449,23 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
             return (
               <div key={si} className={si > 0 ? 'mt-1' : ''}>
-                {/* Section divider/label */}
+                {/* Section divider/label (Estética Clínica Limpia sin bloques azules ni emojis) */}
                 {section.label && expanded && (
-                  <div className="mx-2 mt-3 mb-1">
+                  <div className="mx-2 mt-3.5 mb-1">
                     <button 
+                      type="button"
                       onClick={() => setExpandedSections(prev => ({ ...prev, [si]: !prev[si] }))}
-                      className="w-full flex items-center justify-between px-3 py-[6px] bg-ecar-blue/90 hover:bg-ecar-blue transition-colors rounded-md group"
+                      className="w-full flex items-center justify-between px-2.5 py-1.5 text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors rounded-md group cursor-pointer"
                     >
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] opacity-80">{section.emoji}</span>
-                        <span className="text-[10px] font-bold text-white uppercase tracking-wider">{section.label}</span>
-                      </div>
-                      <ChevronRight size={12} className={`text-white/70 group-hover:text-white transition-transform duration-200 ${expandedSections[si] ? 'rotate-90' : ''}`} />
+                      <span className="text-[10.5px] font-bold uppercase tracking-[0.12em]">
+                        {section.label}
+                      </span>
+                      <ChevronRight size={12} className={`text-slate-400 group-hover:text-slate-600 transition-transform duration-200 ${expandedSections[si] ? 'rotate-90' : ''}`} />
                     </button>
                   </div>
                 )}
                 {section.label && !expanded && (
-                  <div className="mx-3 my-2 border-t-2 border-ecar-blue/30" />
+                  <div className="mx-3 my-2 border-t border-slate-200/80 dark:border-slate-800" />
                 )}
 
                 {(!section.label || expandedSections[si] || !expanded) && (
@@ -545,8 +572,18 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* ─── Main Content ─── */}
       <main className="flex-1 relative overflow-y-auto z-10 w-full flex flex-col">
         {/* Sticky Header */}
-        <header className="sticky top-0 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-b border-slate-100 dark:border-slate-800 px-4 md:px-6 py-2.5 flex justify-between items-center z-20">
-          <div className="flex items-center gap-2.5 ml-10 md:ml-0 flex-wrap">
+        <header className="sticky top-0 bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800 px-3 md:px-6 py-2.5 flex justify-between items-center gap-2 z-20">
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            {/* Mobile menu trigger integrado en el flujo del header */}
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(!sidebarOpen)}
+              className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 active:scale-95 transition-transform shrink-0"
+              aria-label="Abrir menú de navegación"
+            >
+              {sidebarOpen ? <X size={17} /> : <Menu size={17} />}
+            </button>
+
             {/* Botón ← Volver determinístico hacia nivel padre */}
             {(subView !== null || activeModule !== getRootModule()) && (
               <button
@@ -617,13 +654,18 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </nav>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            {/* Search bar */}
-            <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-slate-50 dark:bg-slate-800/80 rounded-lg text-xs text-slate-400 border border-slate-200/60 dark:border-slate-700/60 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-white dark:hover:bg-slate-800 transition-all cursor-pointer min-w-[180px] group">
-              <Search size={13} className="text-slate-400 group-hover:text-slate-500 transition-colors" />
-              <span className="group-hover:text-slate-500 transition-colors">Buscar...</span>
-              <kbd className="ml-auto text-[10px] font-mono bg-white dark:bg-slate-700 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-600 text-slate-400 shadow-[0_1px_0_rgba(0,0,0,0.04)]">⌘K</kbd>
-            </div>
+          <div className="flex items-center gap-2">
+            {/* Search bar / Command Palette ⌘K */}
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              className="flex items-center gap-2 px-2.5 md:px-3 py-1.5 bg-slate-50 dark:bg-slate-800/80 rounded-lg text-xs text-slate-400 border border-slate-200/80 dark:border-slate-700/60 hover:border-ecar-blue/40 dark:hover:border-sky-500/40 hover:bg-white dark:hover:bg-slate-800 transition-all cursor-pointer md:min-w-[190px] group"
+              title="Búsqueda rápida de módulos, patentes y artículos (Ctrl+K)"
+            >
+              <Search size={13} className="text-slate-400 group-hover:text-ecar-blue transition-colors" />
+              <span className="hidden md:inline group-hover:text-slate-600 dark:group-hover:text-slate-200 transition-colors">Buscar...</span>
+              <kbd className="hidden md:inline ml-auto text-[10px] font-mono bg-white dark:bg-slate-700 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-600 text-slate-400">Ctrl K</kbd>
+            </button>
 
             {/* Dark mode toggle (Header) */}
             <button
@@ -783,6 +825,14 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {showProfileModal && (
         <UserProfileModal onClose={() => setShowProfileModal(false)} />
       )}
+
+      {/* Command Palette Global (Ctrl+K / ⌘K) */}
+      <CommandPaletteModal
+        isOpen={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        onSelectModule={handleSelect}
+        availableModules={availableModulesForPalette}
+      />
 
       {/* Global Modals */}
       <GlobalModal />

@@ -21,6 +21,7 @@ import { AccountingModule } from './components/AccountingModule';
 import { RrhhModule } from './components/RrhhModule';
 import { LogisticsModule } from './components/LogisticsModule';
 import { FleetModule } from './components/FleetModule';
+import { FuelModule } from './components/FuelModule';
 import { CertificationsModule } from './components/CertificationsModule';
 import { FieldModule } from './components/FieldModule';
 import { ObligationsModule } from './components/ObligationsModule';
@@ -182,6 +183,7 @@ function AppContent() {
       case 'purchase_requests': return <PurchaseRequestsModule />;
       case 'logistics': return <LogisticsModule />;
       case 'fleet': return <FleetModule />;
+      case 'fuel': return <FuelModule />;
       case 'certifications': return <CertificationsModule />;
       case 'field': return <FieldModule />;
       case 'safety': return <SafetyModule />;

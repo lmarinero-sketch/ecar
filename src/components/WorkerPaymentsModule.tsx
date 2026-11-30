@@ -3,8 +3,9 @@ import {
   HardHat, Search, Download, Users, Plus,
   ChevronDown, ChevronUp, Edit2, BarChart3,
   TableProperties, TrendingUp, Crown, Banknote,
-  Check, Trash2, X, Calendar, ChevronRight
+  Check, Trash2, X, Calendar, ChevronRight, Copy, Zap
 } from 'lucide-react';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip } from 'recharts';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
@@ -15,6 +16,7 @@ import {
 } from '../hooks/useData';
 import { useAuth } from '../contexts/AuthContext';
 import { useModalStore } from '../store/useModalStore';
+import { TableSkeleton } from './common/ClinicalSkeleton';
 
 function formatARS(v: number) {
   if (v === undefined || v === null || isNaN(v)) return '$ 0';
@@ -67,9 +69,8 @@ const MetricsPanel: React.FC = () => {
 
   const totalPaid = paymentItems.reduce((s, i) => s + Number(i.monto || 0), 0);
   const totalPayments = paymentItems.length;
-  const maxBar = Math.max(...monthlyData.map(d => d.total), 1);
 
-  if (isLoading) return <div className="text-center py-16"><div className="w-8 h-8 border-3 border-gray-200 border-t-amber-600 rounded-full animate-spin mx-auto" /></div>;
+  if (isLoading) return <TableSkeleton rows={5} cols={4} />;
 
   return (
     <div className="space-y-6">
@@ -92,29 +93,28 @@ const MetricsPanel: React.FC = () => {
         </div>
       </div>
 
-      <div className="light-card p-5">
-        <h4 className="font-bold text-sm text-gray-800 flex items-center gap-2 mb-4">
-          <TrendingUp size={16} className="text-amber-600" /> Gasto Mensual en Trabajadores
+      <div className="light-card-flat p-5">
+        <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2 mb-4">
+          <TrendingUp size={16} className="text-ecar-blue" /> Evolución Mensual de Pagos a Trabajadores
         </h4>
         {monthlyData.length === 0 ? (
-          <p className="text-center text-sm text-gray-400 py-8">Sin datos de pagos registrados aún.</p>
+          <p className="text-center text-sm text-slate-400 py-8">Sin datos de pagos registrados aún.</p>
         ) : (
-          <div className="flex items-end gap-2 h-48">
-            {monthlyData.map(d => (
-              <div key={d.month} className="flex-1 flex flex-col items-center gap-1 group">
-                <div className="relative w-full flex justify-center">
-                  <span className="absolute -top-6 text-[9px] font-mono font-bold text-gray-600 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap bg-white px-1 rounded shadow-sm border">
-                    {formatARS(d.total)}
-                  </span>
-                </div>
-                <div
-                  className="w-full bg-gradient-to-t from-amber-600 to-amber-400 rounded-t-md transition-all duration-300 hover:from-amber-700 hover:to-amber-500 min-h-[4px] cursor-pointer"
-                  style={{ height: `${(d.total / maxBar) * 100}%` }}
-                  title={`${d.label}: ${formatARS(d.total)}`}
+          <div className="h-56">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={monthlyData}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                <YAxis
+                  tickFormatter={(v) => `$${(Number(v) / 1000000).toFixed(1)}M`}
+                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  axisLine={false}
+                  tickLine={false}
                 />
-                <span className="text-[9px] font-bold text-gray-500 mt-1">{d.label}</span>
-              </div>
-            ))}
+                <RechartsTooltip formatter={(v: any) => [formatARS(Number(v) || 0), 'Total Abonado']} />
+                <Bar dataKey="total" fill="#0B2240" radius={[6, 6, 0, 0]} barSize={28} />
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         )}
       </div>
@@ -298,6 +298,7 @@ const PaymentManagementTab: React.FC = () => {
 
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
   const [showNewPayment, setShowNewPayment] = useState(false);
+  const [hideEmptyWeeks, setHideEmptyWeeks] = useState(true);
   const [newDate, setNewDate] = useState(new Date().toISOString().slice(0, 10));
   const [newNotes, setNewNotes] = useState('');
 
@@ -323,10 +324,18 @@ const PaymentManagementTab: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* Toolbar */}
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-gray-500">Seleccioná una semana de pago o creá una nueva para registrar pagos a trabajadores.</p>
-        <button onClick={() => setShowNewPayment(true)} className="bg-amber-600 text-white px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 hover:bg-amber-700 shadow-md transition-all">
-          <Plus size={16} /> Nueva Semana de Pago
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer bg-white border border-slate-200 rounded-lg px-3 py-2">
+          <input
+            type="checkbox"
+            checked={hideEmptyWeeks}
+            onChange={(e) => setHideEmptyWeeks(e.target.checked)}
+            className="w-4 h-4 rounded border-slate-300 text-ecar-blue focus:ring-ecar-blue"
+          />
+          <span>Ocultar planillas exclusivas de Pagos Semanales (0 Trab.)</span>
+        </label>
+        <button onClick={() => setShowNewPayment(true)} className="btn-primary text-xs py-2 px-3.5 cursor-pointer">
+          <Plus size={15} /> Nueva Semana de Pago
         </button>
       </div>
 
@@ -381,7 +390,8 @@ const PaymentManagementTab: React.FC = () => {
               {workerPayments.map(p => (
                 <PaymentWeekRow 
                   key={p.id} 
-                  payment={p} 
+                  payment={p}
+                  hideIfOtherOnly={hideEmptyWeeks}
                   onClick={() => setSelectedPaymentId(p.id)} 
                   onDeletePayment={async () => {
                     try {
@@ -402,11 +412,15 @@ const PaymentManagementTab: React.FC = () => {
 };
 
 // ─── Payment Week Row ───
-const PaymentWeekRow: React.FC<{ payment: any; onClick: () => void; onDeletePayment: () => Promise<void> }> = ({ payment, onClick, onDeletePayment }) => {
+const PaymentWeekRow: React.FC<{ payment: any; hideIfOtherOnly?: boolean; onClick: () => void; onDeletePayment: () => Promise<void> }> = ({ payment, hideIfOtherOnly = false, onClick, onDeletePayment }) => {
   const { data: items = [] } = useWeeklyPaymentItems(payment.id);
   const deleteItem = useDeleteWeeklyPaymentItem();
   const workerItems = items.filter((i: any) => i.source_type === 'sueldos_obreros');
   const otherItems = items.filter((i: any) => i.source_type !== 'sueldos_obreros');
+
+  if (hideIfOtherOnly && workerItems.length === 0 && otherItems.length > 0) {
+    return null;
+  }
   const total = workerItems.reduce((s: number, i: any) => s + Number(i.monto || 0), 0);
   const pagados = workerItems.filter((i: any) => i.pagado).length;
   const d = new Date(payment.payment_date + 'T12:00:00');
@@ -498,6 +512,210 @@ const PaymentWeekRow: React.FC<{ payment: any; onClick: () => void; onDeletePaym
   );
 };
 
+// ─── Bulk Grid Load Modal (Carga Rápida de Nómina en 1 Clic) ───
+const BulkPayWorkersModal: React.FC<{
+  paymentId: string;
+  existingNames: Set<string>;
+  currentItemsCount: number;
+  onClose: () => void;
+}> = ({ paymentId, existingNames, currentItemsCount, onClose }) => {
+  const { data: employees = [] } = useEmployees();
+  const createItem = useCreateWeeklyPaymentItem();
+  const [filterQ, setFilterQ] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const candidates = useMemo(() => {
+    return employees.filter(
+      (e) =>
+        e.employment_status === 'active' &&
+        !existingNames.has((e.full_name || '').trim().toUpperCase())
+    );
+  }, [employees, existingNames]);
+
+  const [amounts, setAmounts] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    employees.forEach((e) => {
+      if (e.employment_status === 'active' && e.retribucion_pactada) {
+        init[e.id] = String(e.retribucion_pactada);
+      }
+    });
+    return init;
+  });
+
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+
+  const visibleCandidates = useMemo(() => {
+    const q = filterQ.trim().toLowerCase();
+    if (!q) return candidates;
+    return candidates.filter(
+      (e) =>
+        (e.full_name || '').toLowerCase().includes(q) ||
+        (e.bank_alias_cbu || '').toLowerCase().includes(q)
+    );
+  }, [candidates, filterQ]);
+
+  const toggleWorker = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleBulkSave = async () => {
+    const toInsert = candidates.filter((e) => {
+      const val = parseFloat((amounts[e.id] || '').replace(/[^\d.,]/g, '').replace(',', '.')) || 0;
+      return selectedIds.has(e.id) && val > 0;
+    });
+    if (toInsert.length === 0) {
+      useModalStore.getState().showAlert('Atención', 'Seleccioná al menos un trabajador con monto mayor a 0.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      let idx = currentItemsCount;
+      for (const emp of toInsert) {
+        const montoNum = parseFloat((amounts[emp.id] || '').replace(/[^\d.,]/g, '').replace(',', '.')) || 0;
+        await createItem.mutateAsync({
+          payment_id: paymentId,
+          concepto: (emp.full_name || 'TRABAJADOR').toUpperCase(),
+          titular_cuenta: (emp.full_name || '').toUpperCase(),
+          alias_cbu: emp.bank_alias_cbu || '',
+          monto: montoNum,
+          observaciones: '',
+          source_type: 'sueldos_obreros',
+          source_id: emp.id,
+          orden: idx++,
+        });
+      }
+      useModalStore.getState().showToast('Nómina cargada', `Se registraron ${toInsert.length} trabajadores en la semana.`);
+      onClose();
+    } catch (err: any) {
+      useModalStore.getState().showAlert('Error', err?.message || 'Error guardando la carga rápida.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden border border-slate-200">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+          <div>
+            <h4 className="font-bold text-base text-slate-900 flex items-center gap-2">
+              <Zap size={17} className="text-amber-500" /> Carga Rápida de Cuadrilla / Nómina
+            </h4>
+            <p className="text-xs text-slate-500">Marcá los trabajadores e ingresá o ajustá el monto directamente en la grilla.</p>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 cursor-pointer">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="px-5 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              value={filterQ}
+              onChange={(e) => setFilterQ(e.target.value)}
+              placeholder="Filtrar trabajador..."
+              className="w-full pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (selectedIds.size === visibleCandidates.length) {
+                setSelectedIds(new Set());
+              } else {
+                setSelectedIds(new Set(visibleCandidates.map((c) => c.id)));
+              }
+            }}
+            className="text-xs font-bold text-ecar-blue hover:underline cursor-pointer"
+          >
+            {selectedIds.size === visibleCandidates.length ? 'Deseleccionar todos' : `Seleccionar todos (${visibleCandidates.length})`}
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto">
+          <table className="data-table">
+            <thead className="sticky-thead">
+              <tr>
+                <th className="w-10 text-center">Sel.</th>
+                <th>Trabajador</th>
+                <th>Alias / CBU</th>
+                <th className="w-44 text-right">Monto a Pagar ($)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleCandidates.map((emp) => {
+                const checked = selectedIds.has(emp.id);
+                return (
+                  <tr key={emp.id} className={checked ? 'bg-blue-50/40' : ''}>
+                    <td className="text-center">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleWorker(emp.id)}
+                        className="w-4 h-4 rounded border-slate-300 text-ecar-blue focus:ring-ecar-blue cursor-pointer"
+                      />
+                    </td>
+                    <td className="font-bold text-xs text-slate-800 uppercase">{emp.full_name}</td>
+                    <td className="font-mono text-xs text-slate-500">{emp.bank_alias_cbu || '—'}</td>
+                    <td className="text-right">
+                      <input
+                        type="text"
+                        value={amounts[emp.id] || ''}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setAmounts((prev) => ({ ...prev, [emp.id]: v }));
+                          if (v && !checked) {
+                            setSelectedIds((prev) => new Set(prev).add(emp.id));
+                          }
+                        }}
+                        placeholder="0"
+                        className="w-36 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono text-right font-bold"
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+              {visibleCandidates.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="text-center py-8 text-xs text-slate-400">
+                    Todos los trabajadores activos ya están incluidos o no hay coincidencias.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+          <span className="text-xs font-semibold text-slate-600">
+            Seleccionados: <strong className="text-slate-900">{selectedIds.size}</strong>
+          </span>
+          <div className="flex items-center gap-2">
+            <button onClick={onClose} className="btn-secondary text-xs py-2 px-4 cursor-pointer">
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={saving || selectedIds.size === 0}
+              onClick={handleBulkSave}
+              className="btn-primary text-xs py-2 px-4 disabled:opacity-50 cursor-pointer"
+            >
+              <Check size={14} /> {saving ? 'Guardando...' : `Confirmar Carga (${selectedIds.size})`}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // ─── Payment Detail View ───
 const PaymentDetailView: React.FC<{ paymentId: string; payment?: any; onBack: () => void }> = ({ paymentId, payment, onBack }) => {
   const { profile } = useAuth();
@@ -506,6 +724,7 @@ const PaymentDetailView: React.FC<{ paymentId: string; payment?: any; onBack: ()
   const deleteItem = useDeleteWeeklyPaymentItem();
 
   const [showPayModal, setShowPayModal] = useState(false);
+  const [showBulkModal, setShowBulkModal] = useState(false);
 
   const workerItems = items.filter((i: any) => i.source_type === 'sueldos_obreros');
   const total = workerItems.reduce((s: number, i: any) => s + Number(i.monto || 0), 0);
@@ -682,12 +901,19 @@ const PaymentDetailView: React.FC<{ paymentId: string; payment?: any; onBack: ()
             </div>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <button onClick={exportPDF} className="bg-gray-800 text-white px-4 py-2 rounded-xl font-bold text-sm flex items-center gap-2 hover:bg-gray-900 transition-all">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button onClick={exportPDF} className="btn-secondary text-xs py-2 px-3 flex items-center gap-1.5 cursor-pointer">
             <Download size={14} /> PDF
           </button>
-          <button onClick={() => setShowPayModal(true)} className="bg-amber-600 text-white px-4 py-2 rounded-xl font-bold text-sm flex items-center gap-2 hover:bg-amber-700 shadow-md transition-all">
-            <Plus size={16} /> Agregar Trabajador
+          <button
+            type="button"
+            onClick={() => setShowBulkModal(true)}
+            className="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+          >
+            <Zap size={14} /> Carga Rápida Grilla
+          </button>
+          <button onClick={() => setShowPayModal(true)} className="btn-primary text-xs py-2 px-3.5 cursor-pointer">
+            <Plus size={15} /> Agregar Individual
           </button>
         </div>
       </div>
@@ -744,7 +970,26 @@ const PaymentDetailView: React.FC<{ paymentId: string; payment?: any; onBack: ()
                         <span className="font-bold text-xs text-gray-800 uppercase">{item.titular_cuenta}</span>
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 text-center text-xs text-gray-600 font-mono">{item.alias_cbu || '—'}</td>
+                    <td className="px-3 py-2.5 text-center text-xs text-slate-700 font-mono">
+                      {item.alias_cbu ? (
+                        <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 px-2 py-0.5 rounded-md">
+                          <span className="select-all">{item.alias_cbu}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(item.alias_cbu);
+                              useModalStore.getState().showToast('Alias / CBU copiado', item.alias_cbu);
+                            }}
+                            className="text-slate-400 hover:text-ecar-blue cursor-pointer"
+                            title="Copiar Alias / CBU"
+                          >
+                            <Copy size={12} />
+                          </button>
+                        </div>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                     <td className="px-3 py-2.5 text-right font-bold font-mono text-gray-800">{formatARS(Number(item.monto || 0))}</td>
                     <td className="px-3 py-2.5 text-center">
                       <button onClick={() => togglePagado(item)}
@@ -787,6 +1032,15 @@ const PaymentDetailView: React.FC<{ paymentId: string; payment?: any; onBack: ()
           currentItemsCount={workerItems.length}
           onClose={() => setShowPayModal(false)}
           onSuccess={() => setShowPayModal(false)}
+        />
+      )}
+
+      {showBulkModal && (
+        <BulkPayWorkersModal
+          paymentId={paymentId}
+          existingNames={new Set(workerItems.map((w: any) => String(w.titular_cuenta || w.concepto || '').trim().toUpperCase()))}
+          currentItemsCount={workerItems.length}
+          onClose={() => setShowBulkModal(false)}
         />
       )}
     </div>
@@ -910,29 +1164,31 @@ export const WorkerPaymentsModule: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-amber-700 via-amber-800 to-slate-800 rounded-xl p-6 text-white shadow-lg relative overflow-hidden">
-        <div className="absolute top-0 right-0 p-6 opacity-10"><HardHat size={120} /></div>
-        <div className="relative z-10">
-          <h3 className="font-bold text-2xl flex items-center gap-2"><HardHat size={24} /> Pagos a Trabajadores</h3>
-          <p className="text-amber-200 text-sm mt-1">Maestro editable, gestión de pagos semanales y métricas</p>
+      {/* Cabecera Clínica Compacta con Tabs Integrados */}
+      <div className="clinical-module-header flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h3 className="font-bold text-lg text-slate-900 flex items-center gap-2">
+            <HardHat size={20} className="text-ecar-blue" /> Pagos a Trabajadores
+          </h3>
+          <p className="text-slate-500 text-xs mt-0.5">
+            Maestro bancario sincronizado con RRHH, carga rápida semanal en grilla y métricas
+          </p>
         </div>
-      </div>
 
-      {/* Tab Switch */}
-      <div className="flex gap-1 bg-gray-100 rounded-xl p-1 w-fit">
-        <button onClick={() => setActiveTab('tabla')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${activeTab === 'tabla' ? 'bg-white text-gray-800 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
-          <TableProperties size={15} /> Maestro
-        </button>
-        <button onClick={() => setActiveTab('pagos')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${activeTab === 'pagos' ? 'bg-white text-gray-800 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
-          <Banknote size={15} /> Gestión de Pagos
-        </button>
-        <button onClick={() => setActiveTab('metricas')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${activeTab === 'metricas' ? 'bg-white text-gray-800 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
-          <BarChart3 size={15} /> Métricas
-        </button>
+        <div className="flex gap-1 bg-slate-100 rounded-lg p-1 border border-slate-200 self-start md:self-auto">
+          <button onClick={() => setActiveTab('tabla')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${activeTab === 'tabla' ? 'bg-white text-ecar-blue shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
+            <TableProperties size={14} /> Maestro
+          </button>
+          <button onClick={() => setActiveTab('pagos')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${activeTab === 'pagos' ? 'bg-white text-ecar-blue shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
+            <Banknote size={14} /> Gestión de Pagos
+          </button>
+          <button onClick={() => setActiveTab('metricas')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${activeTab === 'metricas' ? 'bg-white text-ecar-blue shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
+            <BarChart3 size={14} /> Métricas
+          </button>
+        </div>
       </div>
 
       {activeTab === 'metricas' ? <MetricsPanel /> : activeTab === 'pagos' ? <PaymentManagementTab /> : (

@@ -4,8 +4,8 @@ import {
   RotateCcw, AlertTriangle, Boxes, User, Barcode,
   LayoutGrid, Trash2, Edit3, ShoppingBag,
   CheckCircle2, ChevronDown, ChevronUp, ChevronRight, History, Zap, ArrowUpRight,
-  TrendingUp, TrendingDown, Filter, Download, FileDown, RefreshCw,
-  Eye, Truck, Repeat, FileSpreadsheet, Building2, Printer
+  TrendingUp, TrendingDown, Download, FileDown, RefreshCw,
+  Eye, Truck, Repeat, FileSpreadsheet, Building2, Printer, Shield, SlidersHorizontal
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
@@ -32,6 +32,7 @@ import { WarehouseExcelImporter } from './warehouse/WarehouseExcelImporter';
 import { ShelfFrontView } from './warehouse/ShelfFrontView';
 import { PPEDeliveriesPanel } from './PPEDeliveriesPanel';
 import { ItemPriceHistoryModal } from './inventory/ItemPriceHistoryModal';
+import { KpiSkeleton, TableSkeleton } from './common/ClinicalSkeleton';
 
 const fmt = (n: number) => `$${n.toLocaleString('es-AR', { maximumFractionDigits: 0 })}`;
 
@@ -1135,6 +1136,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
   const [filterRubro, setFilterRubro] = useState('');
   const [filterSupplier, setFilterSupplier] = useState('');
   const [filterStockStatus, setFilterStockStatus] = useState('TODOS');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const activeSecondaryFiltersCount = [filterShelf, filterCode, filterMeasure, filterRubro, filterSupplier].filter(Boolean).length;
 
   // Modals state
   const [selectedHistoryItem, setSelectedHistoryItem] = useState<InventoryItem | null>(null);
@@ -1982,282 +1985,332 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
     }
   };
 
-  if (isLoading) return <div className="flex items-center justify-center py-20"><div className="w-8 h-8 border-4 border-gray-200 border-t-orange-500 rounded-full animate-spin" /></div>;
+  if (isLoading) {
+    return (
+      <div className="space-y-4">
+        <KpiSkeleton count={isPanolero ? 3 : 4} />
+        <TableSkeleton rows={7} cols={6} />
+      </div>
+    );
+  }
+
+  const navTabs: { id: Tab; label: string; icon: React.ReactNode; badge?: number }[] = [
+    { id: 'stock', label: 'Stock General', icon: <Boxes size={15} />, badge: (items || []).length },
+    { id: 'tools', label: 'Préstamo Herramientas', icon: <Wrench size={15} />, badge: activeAssignments.length },
+    { id: 'movements', label: 'Movimientos', icon: <History size={15} /> },
+    { id: 'reserved', label: 'Stock Reservado', icon: <Shield size={15} /> },
+    ...(showPrices ? [{ id: 'price_history' as Tab, label: 'Historial Precios', icon: <TrendingUp size={15} /> }] : []),
+    { id: 'deposits', label: 'Depósitos', icon: <Building2 size={15} /> },
+    { id: 'shelves', label: 'Estanterías (A-E)', icon: <LayoutGrid size={15} /> },
+    { id: 'epp', label: 'Entrega EPP', icon: <User size={15} /> },
+  ];
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-ecar-blueDark to-ecar-blue rounded-xl p-6 text-white shadow-lg relative overflow-hidden">
-        <div className="absolute top-0 right-0 p-6 opacity-10"><Boxes size={120} /></div>
-        <div className="relative z-10">
-          <h3 className="font-bold text-2xl flex items-center gap-2">
-            <Package size={24} /> Depósito & Inventario Pañol ECAR
-          </h3>
-          <p className="text-ecar-blueLight text-sm mt-1 max-w-2xl">
-            Doc PR-GL-01 §4.3 — Control de materiales, herramientas eléctricas, estanterías A-E y entregas de EPP
-          </p>
+    <div className="space-y-5">
+      {/* Compact Clinical Header */}
+      <div className="clinical-module-header">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 text-ecar-blue border border-blue-100 flex items-center justify-center shrink-0">
+            <Package size={20} />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-lg font-bold text-slate-900 tracking-tight leading-tight">Depósito e Inventario Pañol</h2>
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
+                PR-GL-01 §4.3
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 truncate mt-0.5">
+              Control de materiales, herramientas eléctricas, estanterías A–E y entregas de EPP
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={() => setShowScanner(true)}
+            className="btn-secondary flex items-center gap-1.5 text-xs py-2 px-3"
+            title="Escanear código de barras o QR"
+          >
+            <Barcode size={15} /> Escanear
+          </button>
+          <button
+            onClick={() => setShowDispatchCart(true)}
+            className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg text-xs shadow-2xs transition-colors flex items-center gap-1.5"
+          >
+            <Truck size={15} /> Despachar a Obra
+          </button>
+          {(isAdmin || isPanolero) && (
+            <button
+              onClick={() => {
+                setShowNewItem(true);
+                setEditingItem(null);
+                setNewItem({
+                  name: '',
+                  category: 'material',
+                  unit: 'unidad',
+                  measure: '',
+                  current_stock: '',
+                  min_stock: '',
+                  unit_cost: '',
+                  is_tool: false,
+                  barcode: '',
+                  location: '',
+                  deposit: deposits?.[0]?.name || 'ROQUE',
+                  shelf_id: '',
+                  shelf_position: '',
+                  tool_status: 'operativa'
+                });
+                setShelfLevel('1');
+                setShelfBin('1');
+              }}
+              className="btn-primary flex items-center gap-1.5 text-xs py-2 px-3.5"
+            >
+              <Plus size={15} /> Nuevo Ítem
+            </button>
+          )}
         </div>
       </div>
 
       {/* KPIs */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="light-card p-5">
-          <div className="flex items-center gap-2 text-sm font-bold text-gray-500 mb-2"><Boxes size={16} className="text-blue-500" /> Ítems Registrados</div>
-          <p className="text-2xl font-black text-blue-600 font-mono">{(items || []).length}</p>
+      <div className={`grid grid-cols-1 ${isPanolero ? 'md:grid-cols-3' : 'md:grid-cols-4'} gap-3.5`}>
+        <div className="kpi-card p-4 border-l-4 border-l-blue-600">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500 mb-1">
+            <span>Ítems Registrados</span>
+            <Boxes size={15} className="text-blue-600" />
+          </div>
+          <p className="text-2xl font-bold text-slate-900 tabular-nums">{(items || []).length}</p>
         </div>
-        <div className="light-card p-5">
-          <div className="flex items-center gap-2 text-sm font-bold text-gray-500 mb-2"><Wrench size={16} className="text-ecar-blue" /> Herramientas Asignadas</div>
-          <p className="text-2xl font-black text-ecar-blue font-mono">{activeAssignments.length}</p>
+        <div className="kpi-card p-4 border-l-4 border-l-indigo-600">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500 mb-1">
+            <span>Herramientas Asignadas</span>
+            <Wrench size={15} className="text-indigo-600" />
+          </div>
+          <p className="text-2xl font-bold text-slate-900 tabular-nums">{activeAssignments.length}</p>
         </div>
-        <div className={`light-card p-5 ${lowStockItems.length > 0 ? 'border-red-200 bg-red-50' : 'border-gray-200'}`}>
-          <div className="flex items-center gap-2 text-sm font-bold text-gray-500 mb-2"><AlertTriangle size={16} className="text-red-500" /> Stock Bajo</div>
-          <p className="text-2xl font-black text-red-600 font-mono">{lowStockItems.length}</p>
-          {lowStockItems.length > 0 && (
-            <button
-              onClick={() => openRepoModal(lowStockItems.map(i => ({ name: i.name, quantity: i.current_stock, unit: i.unit, unit_cost: i.unit_cost, id: i.id, current_stock: i.current_stock, min_stock: i.min_stock })))}
-              className="mt-2 w-full px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs font-bold hover:bg-red-700 transition-all flex items-center justify-center gap-1.5 shadow-sm"
-            >
-              <ShoppingBag size={12} /> Solicitar Reposición
-            </button>
-          )}
+        <div className={`kpi-card p-4 border-l-4 ${lowStockItems.length > 0 ? 'border-l-red-500 bg-red-50/40' : 'border-l-slate-300'}`}>
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500 mb-1">
+            <span>Stock Bajo Mínimo</span>
+            <AlertTriangle size={15} className={lowStockItems.length > 0 ? 'text-red-500' : 'text-slate-400'} />
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <p className={`text-2xl font-bold tabular-nums ${lowStockItems.length > 0 ? 'text-red-600' : 'text-slate-900'}`}>{lowStockItems.length}</p>
+            {lowStockItems.length > 0 && (
+              <button
+                onClick={() => openRepoModal(lowStockItems.map(i => ({ name: i.name, quantity: i.current_stock, unit: i.unit, unit_cost: i.unit_cost, id: i.id, current_stock: i.current_stock, min_stock: i.min_stock })))}
+                className="px-2.5 py-1 bg-red-600 text-white rounded-lg text-[11px] font-semibold hover:bg-red-700 transition-colors flex items-center gap-1 shadow-2xs"
+              >
+                <ShoppingBag size={12} /> Reponer
+              </button>
+            )}
+          </div>
         </div>
         {!isPanolero && (
-          <div className="light-card p-5">
-            <div className="flex items-center gap-2 text-sm font-bold text-gray-500 mb-2"><Package size={16} className="text-emerald-500" /> Valor Total Depósito</div>
-            <p className="text-2xl font-black text-emerald-600 font-mono">{fmt(totalValue)}</p>
+          <div className="kpi-card p-4 border-l-4 border-l-emerald-600">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500 mb-1">
+              <span>Valor Total Depósito</span>
+              <Package size={15} className="text-emerald-600" />
+            </div>
+            <p className="text-2xl font-bold text-emerald-700 tabular-nums">{fmt(totalValue)}</p>
           </div>
         )}
       </div>
 
-      {/* Tabs Navigation */}
-      <div className="flex gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl overflow-x-auto shadow-inner">
-        {([
-          ['stock', '📊 Stock General'],
-          ['tools', '⚡ Préstamo de Herramientas'],
-          ['movements', '📋 Movimientos'],
-          ['reserved', '🔒 Stock Reservado'],
-          ...(showPrices ? [['price_history', '📈 Historial de Precios'] as [Tab, string]] : []),
-          ['deposits', '🏢 Depósitos'],
-          ['shelves', '🗄️ Estanterías Almacén (A-E)'],
-          ['epp', '🦺 Entrega de EPP']
-        ] as [Tab, string][]).map(([id, label]) => (
-          <button
-            key={id}
-            onClick={() => setTab(id)}
-            className={`px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition-all ${tab === id ? 'bg-white text-ecar-blue shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'}`}
-          >
-            {label}
-          </button>
-        ))}
+      {/* Clean Clinical Tabs Navigation */}
+      <div className="bg-white rounded-xl p-1.5 border border-slate-200 shadow-2xs flex gap-1 overflow-x-auto">
+        {navTabs.map((t) => {
+          const isActive = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-all ${
+                isActive
+                  ? 'bg-ecar-blue text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              {t.icon}
+              <span>{t.label}</span>
+              {typeof t.badge === 'number' && (
+                <span className={`ml-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${
+                  isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                }`}>
+                  {t.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Stock tab - CONSULTA DE STOCK (Inspirada en Imagen 2) */}
+      {/* Stock tab - CONSULTA DE STOCK */}
       {tab === 'stock' && (
         <div className="space-y-4">
-          {/* BARRA DE FILTROS AVANZADA (Imagen 2) */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-4">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <Filter size={18} className="text-ecar-blue" />
-                <span className="font-bold text-sm text-slate-800 uppercase tracking-wider">Filtros de Búsqueda</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => {
-                    setSearch('');
-                    setFilterDeposit('');
-                    setFilterShelf('');
-                    setFilterCode('');
-                    setFilterProduct('');
-                    setFilterMeasure('');
-                    setFilterRubro('');
-                    setFilterSupplier('');
-                    setFilterStockStatus('TODOS');
-                  }}
-                  className="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 border border-slate-200 transition-colors flex items-center gap-1"
-                >
-                  <RefreshCw size={13} /> Limpiar Filtros
-                </button>
-                <button
-                  onClick={exportStockExcel}
-                  className="px-4 py-1.5 rounded-xl text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-colors flex items-center gap-1.5 shadow-2xs"
-                >
-                  <Download size={14} /> Exportar Excel
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-              {/* Depósito */}
-              <div>
-                <label className="block font-bold text-slate-600 mb-1">Depósito:</label>
-                <select
-                  value={filterDeposit}
-                  onChange={e => setFilterDeposit(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-ecar-blue/30 focus:bg-white"
-                >
-                  <option value="">TODOS LOS DEPÓSITOS</option>
-                  {(deposits || []).map(d => (
-                    <option key={d.id} value={d.name}>{d.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Estantería */}
-              <div>
-                <label className="block font-bold text-slate-600 mb-1">Estantería:</label>
-                <select
-                  value={filterShelf}
-                  onChange={e => setFilterShelf(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-ecar-blue/30 focus:bg-white"
-                >
-                  <option value="">TODAS LAS ESTANTERÍAS</option>
-                  {(shelves || []).map(s => (
-                    <option key={s.id} value={s.id}>{s.code} - {s.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Código */}
-              <div>
-                <label className="block font-bold text-slate-600 mb-1">Código / SKU:</label>
+          {/* BARRA DE FILTROS COMPACTA + COLAPSABLE */}
+          <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs space-y-3">
+            <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
+              {/* Primary Search */}
+              <div className="relative flex-1 min-w-[220px]">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
-                  placeholder="Ej. 005, 1000..."
-                  value={filterCode}
-                  onChange={e => setFilterCode(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ecar-blue/30 focus:bg-white"
-                />
-              </div>
-
-              {/* Producto */}
-              <div>
-                <label className="block font-bold text-slate-600 mb-1">Producto:</label>
-                <input
-                  type="text"
-                  placeholder="Nombre o descripción..."
+                  placeholder="Buscar producto, descripción o código..."
                   value={filterProduct}
                   onChange={e => setFilterProduct(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-ecar-blue/30 focus:bg-white font-medium"
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-ecar-blue/25 focus:bg-white"
                 />
               </div>
 
-              {/* Talla / Medida */}
-              <div>
-                <label className="block font-bold text-slate-600 mb-1">Talle / Medida:</label>
-                <input
-                  type="text"
-                  placeholder="Ej. 1/2, 110mm, XL..."
-                  value={filterMeasure}
-                  onChange={e => setFilterMeasure(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-ecar-blue/30 focus:bg-white"
-                />
-              </div>
+              {/* Depósito */}
+              <select
+                value={filterDeposit}
+                onChange={e => setFilterDeposit(e.target.value)}
+                className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-ecar-blue/25 focus:bg-white"
+              >
+                <option value="">Todos los depósitos</option>
+                {(deposits || []).map(d => (
+                  <option key={d.id} value={d.name}>{d.name}</option>
+                ))}
+              </select>
 
-              {/* Rubro */}
-              <div>
-                <label className="block font-bold text-slate-600 mb-1">Rubro / Categoría:</label>
-                <select
-                  value={filterRubro}
-                  onChange={e => setFilterRubro(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-ecar-blue/30 focus:bg-white"
-                >
-                  <option value="">TODOS LOS RUBROS</option>
-                  {uniqueRubros.map(r => (
-                    <option key={r} value={r}>{r.toUpperCase()}</option>
-                  ))}
-                </select>
-              </div>
+              {/* Estado Stock */}
+              <select
+                value={filterStockStatus}
+                onChange={e => setFilterStockStatus(e.target.value)}
+                className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-ecar-blue/25 focus:bg-white"
+              >
+                <option value="TODOS">Estado: Todos</option>
+                <option value="CON_STOCK">Con Stock (&gt; 0)</option>
+                <option value="SIN_STOCK">Sin Stock (= 0)</option>
+                <option value="BAJO_MINIMO">Bajo Mínimo (&le; Mín)</option>
+                <option value="CON_RESERVA">Con Reserva</option>
+              </select>
 
-              {/* Proveedor */}
-              <div>
-                <label className="block font-bold text-slate-600 mb-1">Proveedor:</label>
-                <input
-                  type="text"
-                  placeholder="Nombre de proveedor..."
-                  value={filterSupplier}
-                  onChange={e => setFilterSupplier(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-ecar-blue/30 focus:bg-white"
-                />
-              </div>
+              {/* Toggle Advanced Filters */}
+              <button
+                type="button"
+                onClick={() => setShowAdvancedFilters(v => !v)}
+                className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-center gap-1.5 ${
+                  showAdvancedFilters || activeSecondaryFiltersCount > 0
+                    ? 'bg-blue-50 text-ecar-blue border-blue-200'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <SlidersHorizontal size={14} />
+                <span>Filtros</span>
+                {activeSecondaryFiltersCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-ecar-blue text-white text-[10px] font-bold tabular-nums">
+                    {activeSecondaryFiltersCount}
+                  </span>
+                )}
+                {showAdvancedFilters ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
 
-              {/* Estado de Stock */}
-              <div>
-                <label className="block font-bold text-slate-600 mb-1">Estado Stock:</label>
-                <select
-                  value={filterStockStatus}
-                  onChange={e => setFilterStockStatus(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-ecar-blue/30 focus:bg-white"
-                >
-                  <option value="TODOS">TODOS</option>
-                  <option value="CON_STOCK">🟢 Con Stock ({">"}0)</option>
-                  <option value="SIN_STOCK">🔴 Sin Stock (=0)</option>
-                  <option value="BAJO_MINIMO">⚠️ Bajo Mínimo ({"<="} Mín)</option>
-                  <option value="CON_RESERVA">🔒 Con Stock Reservado</option>
-                </select>
-              </div>
+              <div className="flex items-center gap-1.5">
+                {(filterProduct || filterDeposit || filterStockStatus !== 'TODOS' || activeSecondaryFiltersCount > 0 || search) && (
+                  <button
+                    onClick={() => {
+                      setSearch('');
+                      setFilterDeposit('');
+                      setFilterShelf('');
+                      setFilterCode('');
+                      setFilterProduct('');
+                      setFilterMeasure('');
+                      setFilterRubro('');
+                      setFilterSupplier('');
+                      setFilterStockStatus('TODOS');
+                    }}
+                    className="px-2.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 border border-slate-200 transition-colors flex items-center gap-1"
+                    title="Limpiar filtros"
+                  >
+                    <RefreshCw size={13} /> Limpiar
+                  </button>
+                )}
 
-              {/* Botón de Carga y Acciones Rápidas */}
-              <div className="flex flex-col md:flex-row items-stretch md:items-end gap-2 mt-4 md:mt-0 col-span-1 sm:col-span-2 md:col-span-4">
                 <button
-                  onClick={() => setShowDispatchCart(true)}
-                  className="flex-1 py-2.5 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 active:scale-95 text-white font-bold rounded-xl text-sm shadow-md transition-all flex items-center justify-center gap-2"
+                  onClick={exportStockExcel}
+                  className="px-3 py-2 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-colors flex items-center gap-1.5"
                 >
-                  <Truck size={18} /> Despachar a Obra (Remito)
+                  <Download size={14} /> Excel
                 </button>
+
                 {(isAdmin || isPanolero) && (
-                  <div className="flex gap-2 flex-1">
-                    <button
-                      onClick={() => {
-                        setShowNewItem(true);
-                        setEditingItem(null);
-                        setNewItem({
-                          name: '',
-                          category: 'material',
-                          unit: 'unidad',
-                          measure: '',
-                          current_stock: '',
-                          min_stock: '',
-                          unit_cost: '',
-                          is_tool: false,
-                          barcode: '',
-                          location: '',
-                          deposit: deposits?.[0]?.name || 'ROQUE',
-                          shelf_id: '',
-                          shelf_position: '',
-                          tool_status: 'operativa'
-                        });
-                        setShelfLevel('1');
-                        setShelfBin('1');
-                      }}
-                      className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold rounded-xl text-xs shadow-xs transition-all flex items-center justify-center gap-1"
-                    >
-                      <Plus size={15} /> Nuevo Ítem
-                    </button>
-
-                    <button
-                      onClick={() => setShowImporter(true)}
-                      className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors"
-                      title="Importar catálogo desde Excel"
-                    >
-                      <ArrowDownToLine size={15} />
-                    </button>
-
-                    <button
-                      onClick={() => setShowScanner(true)}
-                      className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors"
-                      title="Escanear código de barras"
-                    >
-                      <Barcode size={15} />
-                    </button>
-                  </div>
+                  <button
+                    onClick={() => setShowImporter(true)}
+                    className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1"
+                    title="Importar catálogo desde Excel"
+                  >
+                    <ArrowDownToLine size={14} /> Importar
+                  </button>
                 )}
               </div>
             </div>
+
+            {showAdvancedFilters && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2.5 pt-2.5 border-t border-slate-100 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-500 mb-1">Código / SKU</label>
+                  <input
+                    type="text"
+                    placeholder="Ej. 005, 1000..."
+                    value={filterCode}
+                    onChange={e => setFilterCode(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ecar-blue/25 focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-500 mb-1">Estantería</label>
+                  <select
+                    value={filterShelf}
+                    onChange={e => setFilterShelf(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-ecar-blue/25 focus:bg-white"
+                  >
+                    <option value="">Todas las estanterías</option>
+                    {(shelves || []).map(s => (
+                      <option key={s.id} value={s.id}>{s.code} - {s.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-500 mb-1">Talle / Medida</label>
+                  <input
+                    type="text"
+                    placeholder="Ej. 1/2, 110mm, XL..."
+                    value={filterMeasure}
+                    onChange={e => setFilterMeasure(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ecar-blue/25 focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-500 mb-1">Rubro / Categoría</label>
+                  <select
+                    value={filterRubro}
+                    onChange={e => setFilterRubro(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-ecar-blue/25 focus:bg-white"
+                  >
+                    <option value="">Todos los rubros</option>
+                    {uniqueRubros.map(r => (
+                      <option key={r} value={r}>{r.toUpperCase()}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-500 mb-1">Proveedor</label>
+                  <input
+                    type="text"
+                    placeholder="Nombre de proveedor..."
+                    value={filterSupplier}
+                    onChange={e => setFilterSupplier(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ecar-blue/25 focus:bg-white"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* TABLA "CONSULTA STOCK" (Imagen 2) */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          {/* TABLA "CONSULTA STOCK" */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
             <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
               <h2 className="font-bold text-sm text-slate-800 flex items-center gap-2">
                 <Boxes size={16} className="text-ecar-blue" />
@@ -2273,9 +2326,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-slate-100 text-slate-700 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200">
+            <div className="overflow-x-auto max-h-[65vh] overflow-y-auto">
+              <table className="w-full text-left text-xs border-collapse tabular-nums">
+                <thead className="sticky-thead bg-slate-100 text-slate-700 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200">
                   <tr>
                     <th className="py-3 px-3 w-8"></th>
                     <th className="py-3 px-3">Código Producto</th>
@@ -3769,79 +3822,101 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
         </div>
       )}
 
-      {/* Modal Nuevo / Editar Ítem */}
+      {/* Drawer Lateral: Nuevo / Editar Ítem */}
       {showNewItem && createPortal(
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center">
-              <h3 className="font-bold text-lg">{editingItem ? 'Editar Ítem' : 'Nuevo Ítem de Inventario'}</h3>
-              <button onClick={() => setShowNewItem(false)}><X size={20} className="text-gray-400" /></button>
-            </div>
-            <form onSubmit={handleNewItem} className="space-y-3">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div
+          className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex justify-end"
+          onClick={(e) => { if (e.target === e.currentTarget) setShowNewItem(false); }}
+        >
+          <div className="bg-white h-full w-full max-w-xl shadow-2xl border-l border-slate-200 flex flex-col animate-in slide-in-from-right duration-200">
+            <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex justify-between items-center shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-blue-50 text-ecar-blue border border-blue-100 flex items-center justify-center">
+                  <Package size={16} />
+                </div>
                 <div>
-                  <label className="text-xs font-bold text-gray-500">Nombre del Ítem *</label>
+                  <h3 className="font-bold text-base text-slate-900 leading-tight">
+                    {editingItem ? 'Editar Ítem de Inventario' : 'Nuevo Ítem de Inventario'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {editingItem ? `Código: ${editingItem.item_code || editingItem.barcode || 'Sin código'}` : 'Completá ficha técnica, depósito y ubicación'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNewItem(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form id="inventory-item-drawer-form" onSubmit={handleNewItem} className="flex-1 overflow-y-auto p-6 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Nombre del Ítem *</label>
                   <input
                     value={newItem.name}
                     onChange={e => setNewItem({ ...newItem, name: e.target.value })}
                     required
-                    className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-ecar-blue/30"
-                    placeholder="Ej: Codo termofusion 20"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ecar-blue/25"
+                    placeholder="Ej: Codo termofusión 20"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-gray-500">Medida / Dimensión</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Medida / Dimensión</label>
                   <input
                     value={newItem.measure}
                     onChange={e => setNewItem({ ...newItem, measure: e.target.value })}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-ecar-blue/30"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ecar-blue/25"
                     placeholder="Ej: 20, 1/2&quot;, 110mm"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-bold text-gray-500">Código Único / Barras / QR (Opcional)</label>
-                <div className="flex gap-2 items-center mt-1">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Código Único / Barras / QR (Opcional)</label>
+                <div className="flex gap-2 items-center">
                   <input
                     value={newItem.barcode}
                     onChange={e => setNewItem({ ...newItem, barcode: e.target.value })}
-                    className="flex-1 px-3 py-2 border border-gray-300 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-ecar-blue/30"
+                    className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-ecar-blue/25"
                     placeholder="Ej: ECAR-A1B2C3D4"
                   />
                   <button
                     type="button"
                     onClick={generateRandomBarcode}
-                    className="bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-xl text-xs font-bold transition-all border flex items-center gap-1 shrink-0"
+                    className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-lg text-xs font-semibold transition-all border border-slate-200 flex items-center gap-1 shrink-0"
                     title="Generar código aleatorio"
                   >
-                    ⚡ Generar
+                    <Zap size={13} /> Generar
                   </button>
                   <button
                     type="button"
                     disabled={!newItem.barcode}
                     onClick={printTempBarcode}
-                    className="btn-primary shrink-0"
-                    title="Imprimir"
+                    className="btn-secondary flex items-center gap-1 text-xs py-2 px-3 shrink-0 disabled:opacity-50"
+                    title="Imprimir etiqueta"
                   >
-                    🖨️ Imprimir
+                    <Printer size={13} /> Etiqueta
                   </button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-bold text-gray-700">Categoría</label>
+                    <label className="text-xs font-semibold text-slate-600">Categoría</label>
                     <button
                       type="button"
                       onClick={() => {
                         setCategoryForm({ name: '', icon: '📦', is_tool: false });
                         setShowCategoryModal(true);
                       }}
-                      className="text-[11px] text-ecar-blue font-bold hover:underline flex items-center gap-0.5 cursor-pointer"
+                      className="text-[11px] text-ecar-blue font-semibold hover:underline flex items-center gap-0.5 cursor-pointer"
                     >
-                      <Plus size={12} /> + Nueva Categoría
+                      <Plus size={12} /> Nueva Categoría
                     </button>
                   </div>
                   <select
@@ -3859,24 +3934,24 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                         is_tool: selectedCat?.is_tool ?? newItem.is_tool
                       });
                     }}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-ecar-blue/30"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-ecar-blue/25"
                   >
                     {categoriesList.map(cat => (
                       <option key={cat.id || cat.slug} value={cat.slug}>
-                        {cat.icon} {cat.name}
+                        {cat.name}
                       </option>
                     ))}
-                    <option value="NEW_CATEGORY" className="font-bold text-ecar-blue bg-blue-50">
-                      ➕ Agregar nueva categoría...
+                    <option value="NEW_CATEGORY" className="font-semibold text-ecar-blue bg-blue-50">
+                      + Agregar nueva categoría...
                     </option>
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-gray-500">Unidad de Medida</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Unidad de Medida</label>
                   <select
                     value={newItem.unit}
                     onChange={e => setNewItem({ ...newItem, unit: e.target.value })}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm bg-white"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-ecar-blue/25"
                   >
                     <option value="unidad">Unidad (un)</option>
                     <option value="kg">Kilogramos (kg)</option>
@@ -3892,10 +3967,11 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                   </select>
                 </div>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-bold text-gray-700">Depósito</label>
+                    <label className="text-xs font-semibold text-slate-600">Depósito</label>
                     <button
                       type="button"
                       onClick={() => {
@@ -3903,7 +3979,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                         setDepositForm({ name: '', location: '' });
                         setShowDepositModal(true);
                       }}
-                      className="text-[11px] text-ecar-blue font-bold hover:underline flex items-center gap-0.5"
+                      className="text-[11px] text-ecar-blue font-semibold hover:underline flex items-center gap-0.5"
                     >
                       <Plus size={12} /> Nuevo Depósito
                     </button>
@@ -3911,7 +3987,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                   <select
                     value={newItem.deposit}
                     onChange={e => setNewItem({ ...newItem, deposit: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-ecar-blue/30 focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-ecar-blue/25 focus:bg-white"
                   >
                     {(deposits || []).map(d => (
                       <option key={d.id} value={d.name}>{d.name}</option>
@@ -3919,27 +3995,29 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Observación de Ubicación Antigua</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Referencia / Ubicación Auxiliar</label>
                   <input
                     type="text"
                     placeholder="Ej. Estante 3, Pasillo B..."
                     value={newItem.location}
                     onChange={e => setNewItem({ ...newItem, location: e.target.value })}
-                    className="input-standard"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ecar-blue/25"
                   />
                 </div>
               </div>
 
               {/* Codificación interna: estantería A-E, estante (nivel) y bin (cajón) */}
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
-                <label className="text-xs font-bold text-slate-700 block">📍 Ubicación en Almacén: Estantería, Estante (Nivel) y Bin (Cajón)</label>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2.5">
+                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <LayoutGrid size={14} className="text-ecar-blue" /> Ubicación en Almacén (Estantería, Nivel y Bin)
+                </label>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                   <div>
-                    <label className="text-[10px] font-bold text-gray-400">Estantería A-E</label>
+                    <label className="text-[11px] font-semibold text-slate-500">Estantería A-E</label>
                     <select
                       value={newItem.shelf_id}
                       onChange={e => setNewItem({ ...newItem, shelf_id: e.target.value })}
-                      className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-xs bg-white font-medium"
+                      className="w-full mt-0.5 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white font-medium"
                     >
                       <option value="">Sin asignar</option>
                       {(shelves || []).map(s => (
@@ -3948,26 +4026,26 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                     </select>
                   </div>
                   <div>
-                    <label className="text-[10px] font-bold text-gray-400">Estante / Nivel</label>
+                    <label className="text-[11px] font-semibold text-slate-500">Estante / Nivel</label>
                     <input
                       type="number"
                       min="1"
                       max="10"
                       value={shelfLevel}
                       onChange={e => setShelfLevel(e.target.value)}
-                      className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-xs font-mono bg-white"
+                      className="w-full mt-0.5 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
                       placeholder="Ej: 3"
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] font-bold text-gray-400">Bin / Cajón</label>
+                    <label className="text-[11px] font-semibold text-slate-500">Bin / Cajón</label>
                     <input
                       type="number"
                       min="1"
                       max="20"
                       value={shelfBin}
                       onChange={e => setShelfBin(e.target.value)}
-                      className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-xs font-mono bg-white"
+                      className="w-full mt-0.5 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
                       placeholder="Ej: 2"
                     />
                   </div>
@@ -3978,54 +4056,65 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                     <span className="bg-blue-100 text-blue-800 px-2 py-0.5 rounded border border-blue-200">
                       {selectedShelfCode}-{shelfLevel}-{shelfBin}
                     </span>
-                    <span className="text-gray-400 font-normal text-[10px]">(Estantería {selectedShelfCode}, Estante {shelfLevel}, Bin {shelfBin})</span>
+                    <span className="text-slate-400 font-normal text-[10px]">(Estantería {selectedShelfCode}, Nivel {shelfLevel}, Bin {shelfBin})</span>
                   </div>
                 )}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-gray-500">Stock Actual</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Stock Actual</label>
                   <input
                     type="number"
                     value={newItem.current_stock}
                     onChange={e => setNewItem({ ...newItem, current_stock: e.target.value })}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm font-mono"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono tabular-nums"
                     placeholder="0"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-gray-500">Stock Mínimo</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Stock Mínimo</label>
                   <input
                     type="number"
                     value={newItem.min_stock}
                     onChange={e => setNewItem({ ...newItem, min_stock: e.target.value })}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm font-mono"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono tabular-nums"
                     placeholder="0"
                   />
                 </div>
                 {showPrices && (
                   <div>
-                    <label className="text-xs font-bold text-gray-500">Costo Unit. ($)</label>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Costo Unit. ($)</label>
                     <input
                       type="number"
                       value={newItem.unit_cost}
                       onChange={e => setNewItem({ ...newItem, unit_cost: e.target.value })}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm font-mono"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono tabular-nums"
                       placeholder="0"
                     />
                   </div>
                 )}
               </div>
+            </form>
 
+            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/80 flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowNewItem(false)}
+                className="btn-secondary text-xs py-2.5 px-4"
+              >
+                Cancelar
+              </button>
               <button
                 type="submit"
+                form="inventory-item-drawer-form"
                 disabled={createItem.isPending || updateItem.isPending}
-                className="btn-primary w-full py-3 text-sm flex items-center justify-center disabled:opacity-50"
+                className="btn-primary text-xs py-2.5 px-5 flex items-center gap-1.5 disabled:opacity-50"
               >
-                {(createItem.isPending || updateItem.isPending) ? 'Guardando...' : editingItem ? '✅ Guardar Cambios' : '✅ Crear Ítem'}
+                <CheckCircle2 size={15} />
+                {(createItem.isPending || updateItem.isPending) ? 'Guardando...' : editingItem ? 'Guardar Cambios' : 'Crear Ítem'}
               </button>
-            </form>
+            </div>
           </div>
         </div>,
         document.body

@@ -227,91 +227,97 @@ export const FuelModule: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-ecar-blueDark to-ecar-blue rounded-xl p-6 text-white shadow-lg relative overflow-hidden">
-        <div className="absolute top-0 right-0 p-6 opacity-10"><Fuel size={120} /></div>
-        <div className="relative z-10">
-          <h3 className="font-bold text-2xl flex items-center gap-2"><Fuel size={24} /> Control de Combustible</h3>
-          <p className="text-ecar-blueLight text-sm mt-1">Gestión de vales, estaciones de servicio, consumo por vehículo y métricas de gasto</p>
+      {/* Cabecera Clínica Compacta con Selector de Período Integrado */}
+      <div className="clinical-module-header flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h3 className="font-bold text-lg text-slate-900 flex items-center gap-2">
+              <Fuel size={20} className="text-ecar-blue" /> Control de Combustible
+            </h3>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 tabular-nums">
+              {periodLoads.length} cargas en período
+            </span>
+          </div>
+          <p className="text-slate-500 text-xs mt-0.5">
+            Gestión de autorizaciones, estaciones de servicio, batanes y tickets térmicos 58mm
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex bg-slate-100 rounded-lg p-1 border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setPeriodMode('current')}
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                periodMode === 'current' ? 'bg-white text-ecar-blue shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {currentMonth}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPeriodMode('last_month')}
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                periodMode === 'last_month' ? 'bg-white text-ecar-blue shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {lastMonthName}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPeriodMode('global')}
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                periodMode === 'global' ? 'bg-white text-ecar-blue shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Histórico Global
+            </button>
+          </div>
         </div>
       </div>
 
-      <div className="flex flex-col gap-6 items-start">
-        <div className="w-full space-y-6">
-          {/* Period Mode Selector & Key Metrics */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-gray-200 shadow-sm">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Período analizado:</span>
-              <div className="flex bg-gray-100 rounded-lg p-0.5 border border-gray-200">
-                <button
-                  type="button"
-                  onClick={() => setPeriodMode('current')}
-                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all ${periodMode === 'current' ? 'bg-white text-ecar-blue shadow-xs' : 'text-gray-600 hover:text-gray-900'}`}
-                >
-                  Mes Actual ({currentMonth})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPeriodMode('last_month')}
-                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all ${periodMode === 'last_month' ? 'bg-white text-ecar-blue shadow-xs' : 'text-gray-600 hover:text-gray-900'}`}
-                >
-                  Mes Pasado ({lastMonthName})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPeriodMode('global')}
-                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all ${periodMode === 'global' ? 'bg-white text-ecar-blue shadow-xs' : 'text-gray-600 hover:text-gray-900'}`}
-                >
-                  Histórico Global (Todo)
-                </button>
+      <div className="flex flex-col gap-5 items-start">
+        <div className="w-full space-y-5">
+          {/* KPIs con Acento Clínico Lateral */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+            <div className="kpi-card border-l-4 border-l-sky-500">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 mb-1">
+                <Fuel size={14} className="text-sky-600" /> Litros Consumidos (Flota)
               </div>
-            </div>
-
-            <div className="text-xs text-gray-500 font-medium">
-              Mostrando <strong className="text-gray-800">{periodLoads.length}</strong> cargas del período
-            </div>
-          </div>
-
-          {/* KPIs */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="light-card p-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-gray-500 mb-1">
-                <Fuel size={15} className="text-sky-500" /> Litros Consumidos (Flota)
-              </div>
-              <p className="text-xl font-black text-sky-700 font-mono">{fmt(totalFleetLiters)} L</p>
-              <p className="text-[11px] text-gray-400 mt-0.5">
+              <p className="text-xl font-black text-slate-900 font-mono tabular-nums">{fmt(totalFleetLiters)} L</p>
+              <p className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
                 {fmt(totalPurchasedLiters)} L comprados en estación
               </p>
             </div>
 
-            <div className="light-card p-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-gray-500 mb-1">
-                <BarChart3 size={15} className="text-emerald-500" /> Gasto Facturado
+            <div className="kpi-card border-l-4 border-l-emerald-500">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 mb-1">
+                <BarChart3 size={14} className="text-emerald-600" /> Gasto Facturado
               </div>
-              <p className="text-xl font-black text-emerald-700 font-mono">
+              <p className="text-xl font-black text-emerald-700 font-mono tabular-nums">
                 {totalInvoicedAmount > 0 ? fmtCurrency(totalInvoicedAmount) : 'Sin compras'}
               </p>
-              <p className="text-[11px] text-gray-400 mt-0.5">
+              <p className="text-[11px] text-slate-400 mt-0.5">
                 {periodMode === 'current' ? `En ${currentMonth}` : periodMode === 'last_month' ? `En ${lastMonthName}` : 'Acumulado histórico'}
               </p>
             </div>
 
-            <div className="light-card p-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-gray-500 mb-1">
-                <Calendar size={15} className="text-violet-500" /> Cargas Realizadas
+            <div className="kpi-card border-l-4 border-l-ecar-blue">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 mb-1">
+                <Calendar size={14} className="text-ecar-blue" /> Cargas Realizadas
               </div>
-              <p className="text-xl font-black text-violet-700 font-mono">{fleetLoads.length} a flota</p>
-              <p className="text-[11px] text-gray-400 mt-0.5">
+              <p className="text-xl font-black text-slate-900 font-mono tabular-nums">{fleetLoads.length} a flota</p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
                 {batanFills.length > 0 ? `+ ${batanFills.length} llenado(s) de Batán` : 'Suministro directo a flota'}
               </p>
             </div>
 
-            <div className="light-card p-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-gray-500 mb-1">
-                <Droplets size={15} className="text-amber-500" /> Saldo Actual Batán
+            <div className="kpi-card border-l-4 border-l-amber-500">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 mb-1">
+                <Droplets size={14} className="text-amber-500" /> Saldo Actual Batán
               </div>
-              <p className="text-xl font-black text-amber-600 font-mono">{fmt(batanBalance)} L</p>
-              <p className="text-[11px] text-gray-400 mt-0.5">
+              <p className="text-xl font-black text-amber-600 font-mono tabular-nums">{fmt(batanBalance)} L</p>
+              <p className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
                 Capacidad: 200 L ({Math.min(100, Math.round((batanBalance / 200) * 100))}%)
               </p>
             </div>
@@ -981,8 +987,8 @@ const LoadsTab: React.FC<{
         </div>
       )}
 
-      {/* Search & Filter Bar */}
-      <div className="light-card p-4 space-y-3 bg-white border border-gray-200">
+      {/* Search & Filter Bar (Sticky para no perder controles al scrollear) */}
+      <div className="sticky top-[52px] z-20 rounded-xl p-3.5 space-y-2.5 bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-xs">
         <div className="flex flex-wrap items-center gap-3">
           {/* Main Search Input */}
           <div className="relative flex-1 min-w-[240px]">
@@ -1067,16 +1073,16 @@ const LoadsTab: React.FC<{
           )}
         </div>
 
-        <div className="flex items-center justify-between text-[11px] text-gray-500 pt-1 border-t border-gray-100">
-          <span>Mostrando <strong>{filteredLoads.length}</strong> de <strong>{loads.length}</strong> cargas históricas</span>
-          {searchTerm && <span className="text-ecar-blue font-semibold">🔍 Filtrado por: "{searchTerm}"</span>}
+        <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
+          <span>Mostrando <strong className="text-slate-800 tabular-nums">{filteredLoads.length}</strong> de <strong className="text-slate-800 tabular-nums">{loads.length}</strong> cargas históricas</span>
+          {searchTerm && <span className="text-ecar-blue font-semibold">Filtrado por: "{searchTerm}"</span>}
         </div>
       </div>
 
-      {/* Table */}
-      <div className="light-card overflow-hidden">
+      {/* Table con encabezado fijo */}
+      <div className="light-card-flat overflow-hidden max-h-[70vh] overflow-y-auto">
         <table className="data-table">
-          <thead>
+          <thead className="sticky-thead">
             <tr>
               <th>ID / Remito</th>
               <th>Fecha</th>
@@ -1156,35 +1162,45 @@ const LoadsTab: React.FC<{
                   {l.voucher_number && <div className="text-[10px] text-gray-400 font-mono">Vale: {l.voucher_number}</div>}
                 </td>
                 <td>
-                  <select
-                    value={l.validation_status || 'pending'}
-                    onChange={async (e) => {
-                      const newStatus = e.target.value as 'pending' | 'ok' | 'observed';
-                      try {
-                        await updateLoad.mutateAsync({ id: l.id, validation_status: newStatus });
-                        useModalStore.getState().showAlert(
-                          'Estado de Auditoría Actualizado', 
-                          `La carga cambio a estado: ${newStatus === 'ok' ? '✅ OK (Validada)' : newStatus === 'observed' ? '⚠️ Observada' : '⏳ Pendiente'}`
-                        );
-                      } catch (err: any) {
-                        useModalStore.getState().showAlert('Error', err?.message || 'No se pudo cambiar el estado.');
-                      }
-                    }}
-                    className={`text-xs font-bold px-2 py-1 rounded-lg border transition-all cursor-pointer shadow-xs ${
-                      l.validation_status === 'ok' 
-                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200' 
-                        : l.validation_status === 'observed' 
-                          ? 'bg-red-100 text-red-800 border-red-300 hover:bg-red-200' 
-                          : 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200'
-                    }`}
-                  >
-                    <option value="pending">⏳ Pendiente</option>
-                    <option value="ok">✅ OK (Validada)</option>
-                    <option value="observed">⚠️ Observado</option>
-                  </select>
+                  <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/80 gap-0.5">
+                    {([
+                      { id: 'pending', label: 'Pend.', title: 'Pendiente de auditoría', icon: Clock, activeCls: 'bg-amber-500 text-white shadow-2xs' },
+                      { id: 'ok', label: 'OK', title: 'Validada OK', icon: Check, activeCls: 'bg-emerald-600 text-white shadow-2xs' },
+                      { id: 'observed', label: 'Obs.', title: 'Observada', icon: AlertTriangle, activeCls: 'bg-red-600 text-white shadow-2xs' },
+                    ] as const).map((st) => {
+                      const currentSt = l.validation_status || 'pending';
+                      const isActive = currentSt === st.id;
+                      const StIcon = st.icon;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          title={st.title}
+                          onClick={async () => {
+                            if (isActive) return;
+                            try {
+                              await updateLoad.mutateAsync({ id: l.id, validation_status: st.id });
+                              useModalStore.getState().showAlert(
+                                'Estado Actualizado',
+                                `${l.load_number}: ${st.title}`
+                              );
+                            } catch (err: any) {
+                              useModalStore.getState().showAlert('Error', err?.message || 'No se pudo cambiar el estado.');
+                            }
+                          }}
+                          className={`px-2 py-1 rounded-md text-[10px] font-bold inline-flex items-center gap-1 transition-all cursor-pointer ${
+                            isActive ? st.activeCls : 'text-slate-500 hover:text-slate-800 hover:bg-white/60'
+                          }`}
+                        >
+                          <StIcon size={11} />
+                          {isActive && <span>{st.label}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
                   {l.unauthorized_load && <span className="block mt-1 badge bg-amber-100 text-amber-800 text-[9px] border-amber-200 font-bold">Sin Autorizar</span>}
                   {l.ticket_photo_url && (
-                    <button onClick={() => setViewingTicket(l.ticket_photo_url!)} className="mt-1 flex w-full items-center justify-center gap-1 text-[10px] font-bold text-ecar-blue hover:bg-blue-100 bg-blue-50 border border-blue-100 px-1 py-0.5 rounded transition-colors">
+                    <button onClick={() => setViewingTicket(l.ticket_photo_url!)} className="mt-1 flex w-full items-center justify-center gap-1 text-[10px] font-bold text-ecar-blue hover:bg-blue-100 bg-blue-50 border border-blue-100 px-1 py-0.5 rounded transition-colors cursor-pointer">
                       <ImageIcon size={10} /> Ver Ticket
                     </button>
                   )}
