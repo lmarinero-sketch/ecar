@@ -310,26 +310,83 @@ export function uint8ToBase64(bytes: Uint8Array): string {
 export const LOCAL_BRIDGE_URL = 'http://127.0.0.1:18181/print';
 
 /**
- * Intenta enviar los bytes ESC/POS al puente local de Windows (PowerShell RAW).
- * Retorna true si imprimió correctamente.
+ * Intenta enviar los bytes ESC/POS al puente local de Windows (PowerShell RAW) mediante fetch.
+ * Usa Content-Type: text/plain (CORS simple request) y timeout amplio (6.5s) para permitir
+ * aceptar el permiso de Red Local de Chrome/Edge la primera vez sin abortar prematuramente.
  */
-export async function tryPrintViaLocalBridge(escposBytes: Uint8Array): Promise<boolean> {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1200);
-    const res = await fetch(LOCAL_BRIDGE_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ escposBase64: uint8ToBase64(escposBytes) }),
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (!res.ok) return false;
-    const json = await res.json().catch(() => null);
-    return Boolean(json && json.ok);
-  } catch {
-    return false;
+export async function tryPrintViaLocalBridge(escposBytes: Uint8Array, timeoutMs = 4500): Promise<boolean> {
+  const payload = JSON.stringify({ escposBase64: uint8ToBase64(escposBytes) });
+  const endpoints = timeoutMs <= 1500 ? [LOCAL_BRIDGE_URL] : [LOCAL_BRIDGE_URL, 'http://localhost:18181/print'];
+
+  for (const url of endpoints) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const fetchInit: RequestInit & { targetAddressSpace?: string } = {
+        method: 'POST',
+        // text/plain evita preflight CORS innecesario y el puente PowerShell parsea el JSON igual
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: payload,
+        signal: controller.signal,
+        targetAddressSpace: 'loopback',
+      };
+      const res = await fetch(url, fetchInit);
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const text = await res.text();
+      if (text.includes('"ok":true') || text.includes('Ticket enviado')) {
+        return true;
+      }
+    } catch {
+      // Intentar siguiente endpoint o fallback por navegación
+    }
   }
+  return false;
+}
+
+/**
+ * Fallback antibloqueo Chrome/Edge PWA (Local Network Access / CORS / Escudos):
+ * Envía el payload JSON exacto {"a":"=","escposBase64":"..."} mediante un <form method="POST" enctype="text/plain">
+ * en navegación top-level hacia http://127.0.0.1:18181/print.
+ * Compatible 100% incluso con la versión v1 de ecar-print-bridge.ps1 ya abierta en la PC del usuario.
+ */
+export function printViaFormNavigation(escposBase64: string): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  const popup = window.open(
+    'about:blank',
+    'ecar_escpos_bridge_job',
+    'width=340,height=200,left=60,top=60,menubar=no,toolbar=no,location=no,status=no'
+  );
+  if (!popup) return false;
+
+  const form = document.createElement('form');
+  form.method = 'POST';
+  form.enctype = 'text/plain';
+  form.action = LOCAL_BRIDGE_URL;
+  form.target = 'ecar_escpos_bridge_job';
+  form.style.display = 'none';
+
+  // Con enctype="text/plain", el navegador envía exactamente: name + "=" + value + "\r\n"
+  // Resultado literal: {"a":"=","escposBase64":"<BASE64>"} -> JSON 100% válido para ConvertFrom-Json
+  const input = document.createElement('input');
+  input.type = 'hidden';
+  input.name = '{"a":"';
+  input.value = `","escposBase64":"${escposBase64}"}`;
+  form.appendChild(input);
+
+  document.body.appendChild(form);
+  form.submit();
+  document.body.removeChild(form);
+
+  setTimeout(() => {
+    try {
+      if (!popup.closed) popup.close();
+    } catch {
+      // Ignorar si ya se cerró sola
+    }
+  }, 1100);
+
+  return true;
 }
 
 /**

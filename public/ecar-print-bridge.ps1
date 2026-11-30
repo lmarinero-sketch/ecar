@@ -100,6 +100,7 @@ Write-Host ""
 
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://127.0.0.1:18181/")
+$listener.Prefixes.Add("http://localhost:18181/")
 $listener.Start()
 
 try {
@@ -108,10 +109,10 @@ try {
         $request = $context.Request
         $response = $context.Response
 
-        # CORS + Private Network Access (necesario para Chrome desde HTTPS Vercel -> 127.0.0.1)
+        # CORS + Private/Local Network Access (Chrome/Edge HTTPS Vercel -> 127.0.0.1)
         $response.Headers.Add("Access-Control-Allow-Origin", "*")
         $response.Headers.Add("Access-Control-Allow-Methods", "POST, OPTIONS, GET")
-        $response.Headers.Add("Access-Control-Allow-Headers", "Content-Type")
+        $response.Headers.Add("Access-Control-Allow-Headers", "*")
         $response.Headers.Add("Access-Control-Allow-Private-Network", "true")
 
         if ($request.HttpMethod -eq "OPTIONS") {
@@ -120,27 +121,42 @@ try {
             continue
         }
 
-        if ($request.HttpMethod -eq "POST" -and $request.Url.AbsolutePath -eq "/print") {
+        if (($request.HttpMethod -eq "POST" -or $request.HttpMethod -eq "GET") -and $request.Url.AbsolutePath -eq "/print") {
             try {
-                $reader = New-Object System.IO.StreamReader($request.InputStream, [System.Text.Encoding]::UTF8)
-                $body = $reader.ReadToEnd()
-                $json = $body | ConvertFrom-Json
-                $bytes = [System.Convert]::FromBase64String($json.escposBase64)
+                $b64 = $request.QueryString["b64"]
+                if (-not $b64) {
+                    $reader = New-Object System.IO.StreamReader($request.InputStream, [System.Text.Encoding]::UTF8)
+                    $body = $reader.ReadToEnd()
+                    $json = $body | ConvertFrom-Json
+                    $b64 = $json.escposBase64
+                }
+                $bytes = [System.Convert]::FromBase64String($b64)
 
                 $sent = [RawPrinterHelper]::SendBytesToPrinter($thermalPrinter, $bytes)
+                $acceptHtml = ($request.Headers["Accept"] -and $request.Headers["Accept"].Contains("text/html"))
+
                 if ($sent) {
                     Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Ticket ESC/POS enviado ($($bytes.Length) bytes) -> $thermalPrinter" -ForegroundColor Green
-                    $out = [System.Text.Encoding]::UTF8.GetBytes('{"ok":true}')
+                    if ($acceptHtml) {
+                        $htmlOk = "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='font-family:sans-serif;text-align:center;padding:20px;'><h3>Ticket enviado a $thermalPrinter</h3><script>setTimeout(function(){window.close();},250);</script></body></html>"
+                        $out = [System.Text.Encoding]::UTF8.GetBytes($htmlOk)
+                        $response.ContentType = "text/html; charset=utf-8"
+                    } else {
+                        $out = [System.Text.Encoding]::UTF8.GetBytes('{"ok":true}')
+                        $response.ContentType = "application/json"
+                    }
                     $response.StatusCode = 200
                 } else {
-                    Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Error enviando a impresora $thermalPrinter" -ForegroundColor Red
-                    $out = [System.Text.Encoding]::UTF8.GetBytes('{"ok":false,"error":"WritePrinter failed"}')
+                    $winErr = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+                    Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Error enviando a impresora $thermalPrinter (Win32: $winErr)" -ForegroundColor Red
+                    $out = [System.Text.Encoding]::UTF8.GetBytes("{`"ok`":false,`"error`":`"WritePrinter failed ($winErr)`"}")
+                    $response.ContentType = "application/json"
                     $response.StatusCode = 500
                 }
-                $response.ContentType = "application/json"
                 $response.OutputStream.Write($out, 0, $out.Length)
             } catch {
                 $errMsg = $_.Exception.Message -replace '"', '\"'
+                Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Excepcion procesando ticket: $errMsg" -ForegroundColor Red
                 $out = [System.Text.Encoding]::UTF8.GetBytes("{`"ok`":false,`"error`":`"$errMsg`"}")
                 $response.StatusCode = 500
                 $response.ContentType = "application/json"
