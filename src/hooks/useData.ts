@@ -18,7 +18,7 @@ import type {
   FuelVehicle, FuelLoad, FuelBatanMovement, FuelMonthlyReconciliation,
   VehicleDailyReport,
   Opportunity, PurchaseOrder, SupplierEvaluation, NonConformity, ScopeChange,
-  
+
   LogisticsDelivery, LogisticsDeliveryItem, LogisticsMaintenanceLog,
   EmployeePPEDelivery, LegalEntity,
   FleetMaintenanceOrder, FleetTire,
@@ -703,17 +703,40 @@ export function useItemPriceHistory(itemId?: string) {
   });
 }
 
-export function useAllPriceHistories() {
+export function useAllPriceHistories(enabled = true) {
   return useQuery({
     queryKey: ['all_price_histories'],
+    enabled,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('inventory_item_price_history')
         .select('*, item:inventory_items(*), supplier:suppliers(*)')
         .order('created_at', { ascending: false })
-        .limit(200);
+        .limit(50);
       if (error) throw error;
       return data as InventoryItemPriceHistory[];
+    },
+  });
+}
+
+export function usePaginatedPriceHistories(page: number, pageSize = 50, enabled = true) {
+  return useQuery({
+    queryKey: ['all_price_histories', 'paginated', page, pageSize],
+    enabled,
+    placeholderData: prev => prev,
+    queryFn: async () => {
+      const from = Math.max(0, (page - 1) * pageSize);
+      const to = from + pageSize - 1;
+      const { data, error, count } = await supabase
+        .from('inventory_item_price_history')
+        .select('*, item:inventory_items(id, name, item_code, barcode, unit, last_supplier_id), supplier:suppliers(id, name)', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .range(from, to);
+      if (error) throw error;
+      return {
+        rows: (data || []) as InventoryItemPriceHistory[],
+        totalCount: count ?? 0,
+      };
     },
   });
 }
@@ -738,8 +761,8 @@ export function useCreatePurchaseInvoiceWithItems() {
       user_name?: string;
     }) => {
       const { invoice, items, user_name } = payload;
-      const isCreditNote = (invoice.invoice_type || '').toUpperCase().startsWith('NC') || 
-                           (invoice.invoice_type || '').toUpperCase().includes('CREDITO');
+      const isCreditNote = (invoice.invoice_type || '').toUpperCase().startsWith('NC') ||
+        (invoice.invoice_type || '').toUpperCase().includes('CREDITO');
 
       // 1. Insert invoice
       const { data: invData, error: invError } = await supabase
@@ -897,8 +920,8 @@ export function useUpdatePurchaseInvoiceWithItems() {
       user_name?: string;
     }) => {
       const { invoiceId, invoice, items, user_name } = payload;
-      const isCreditNote = (invoice.invoice_type || '').toUpperCase().startsWith('NC') || 
-                           (invoice.invoice_type || '').toUpperCase().includes('CREDITO');
+      const isCreditNote = (invoice.invoice_type || '').toUpperCase().startsWith('NC') ||
+        (invoice.invoice_type || '').toUpperCase().includes('CREDITO');
 
       // 1. Update invoice
       const { data: invData, error: invError } = await supabase
@@ -1939,7 +1962,7 @@ export function useDeleteAllInventory() {
   });
 }
 
-export function useInventoryMovements(itemId?: string, limitCount = 500) {
+export function useInventoryMovements(itemId?: string, limitCount = 50) {
   return useQuery({
     queryKey: ['inventory_movements', itemId, limitCount],
     queryFn: async () => {
@@ -1950,6 +1973,186 @@ export function useInventoryMovements(itemId?: string, limitCount = 500) {
       return data as InventoryMovement[];
     },
   });
+}
+
+export interface MovementColumnFilters {
+  projectId?: string;
+  movementType?: string;
+  search?: string;
+  matchingItemIds?: string[];
+  dateFrom?: string;
+  dateTo?: string;
+  itemFilterActive?: boolean;
+  itemFilterIds?: string[];
+  minQty?: string;
+  maxQty?: string;
+  recipientFilter?: string;
+  createdByFilter?: string;
+  notesFilter?: string;
+  sortBy?: 'created_at' | 'quantity';
+  sortDir?: 'asc' | 'desc';
+}
+
+export interface PaginatedMovementsFilter extends MovementColumnFilters {
+  page: number;
+  pageSize?: number;
+  enabled?: boolean;
+}
+
+function applyMovementFiltersToQuery(baseQuery: any, opts: MovementColumnFilters): { query: any; emptyShortCircuit: boolean } {
+  let q = baseQuery;
+
+  if (opts.itemFilterActive) {
+    if (!opts.itemFilterIds || opts.itemFilterIds.length === 0) {
+      return { query: q, emptyShortCircuit: true };
+    }
+    q = q.in('item_id', opts.itemFilterIds.slice(0, 150));
+  }
+
+  if (opts.projectId) {
+    if (opts.projectId === 'none') {
+      q = q.is('project_id', null);
+    } else {
+      q = q.eq('project_id', opts.projectId);
+    }
+  }
+  if (opts.movementType) {
+    q = q.eq('movement_type', opts.movementType);
+  }
+  if (opts.dateFrom) {
+    q = q.gte('created_at', `${opts.dateFrom}T00:00:00`);
+  }
+  if (opts.dateTo) {
+    q = q.lte('created_at', `${opts.dateTo}T23:59:59.999`);
+  }
+  if (opts.minQty !== undefined && opts.minQty !== '' && !isNaN(Number(opts.minQty))) {
+    q = q.gte('quantity', Number(opts.minQty));
+  }
+  if (opts.maxQty !== undefined && opts.maxQty !== '' && !isNaN(Number(opts.maxQty))) {
+    q = q.lte('quantity', Number(opts.maxQty));
+  }
+  if (opts.recipientFilter && opts.recipientFilter.trim()) {
+    q = q.ilike('delivered_to_text', `%${opts.recipientFilter.trim()}%`);
+  }
+  if (opts.createdByFilter && opts.createdByFilter.trim()) {
+    q = q.ilike('created_by', `%${opts.createdByFilter.trim()}%`);
+  }
+  if (opts.notesFilter && opts.notesFilter.trim()) {
+    q = q.ilike('notes', `%${opts.notesFilter.trim()}%`);
+  }
+
+  const rawSearch = (opts.search || '').trim();
+  if (rawSearch) {
+    const clean = rawSearch.replace(/[,()]/g, ' ').trim();
+    const orParts = [
+      `created_by.ilike.%${clean}%`,
+      `delivered_to_text.ilike.%${clean}%`,
+      `notes.ilike.%${clean}%`,
+    ];
+    if (opts.matchingItemIds && opts.matchingItemIds.length > 0) {
+      orParts.push(`item_id.in.(${opts.matchingItemIds.slice(0, 80).join(',')})`);
+    }
+    q = q.or(orParts.join(','));
+  }
+  return { query: q, emptyShortCircuit: false };
+}
+
+export function useMovementAuthors(enabled = true) {
+  return useQuery({
+    queryKey: ['inventory_movements', 'authors'],
+    enabled,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('inventory_movements')
+        .select('created_by')
+        .order('created_at', { ascending: false })
+        .limit(300);
+      if (error) throw error;
+      const set = new Set<string>();
+      (data || []).forEach((r: any) => {
+        if (r.created_by && String(r.created_by).trim()) {
+          set.add(String(r.created_by).trim());
+        }
+      });
+      return Array.from(set).sort((a, b) => a.localeCompare(b));
+    },
+  });
+}
+
+export function usePaginatedInventoryMovements(params: PaginatedMovementsFilter) {
+  const pageSize = params.pageSize ?? 50;
+  const page = Math.max(1, params.page);
+  const sortBy = params.sortBy || 'created_at';
+  const ascending = params.sortDir === 'asc';
+
+  return useQuery({
+    queryKey: [
+      'inventory_movements',
+      'paginated',
+      page,
+      pageSize,
+      params.projectId || '',
+      params.movementType || '',
+      params.search || '',
+      (params.matchingItemIds || []).slice(0, 20).join(','),
+      params.dateFrom || '',
+      params.dateTo || '',
+      Boolean(params.itemFilterActive),
+      (params.itemFilterIds || []).slice(0, 30).join(','),
+      params.minQty || '',
+      params.maxQty || '',
+      params.recipientFilter || '',
+      params.createdByFilter || '',
+      params.notesFilter || '',
+      sortBy,
+      ascending ? 'asc' : 'desc',
+    ],
+    enabled: params.enabled !== false,
+    placeholderData: prev => prev,
+    queryFn: async () => {
+      const from = (page - 1) * pageSize;
+      const to = from + pageSize - 1;
+      const base = supabase
+        .from('inventory_movements')
+        .select('*, item:inventory_items(id, name, unit), project:projects(id, name)', { count: 'exact' });
+      const { query: q, emptyShortCircuit } = applyMovementFiltersToQuery(base, params);
+      if (emptyShortCircuit) {
+        return { rows: [] as InventoryMovement[], totalCount: 0 };
+      }
+      const { data, error, count } = await q.order(sortBy, { ascending }).range(from, to);
+      if (error) throw error;
+      return {
+        rows: (data || []) as InventoryMovement[],
+        totalCount: count ?? 0,
+      };
+    },
+  });
+}
+
+export async function fetchAllInventoryMovementsForExport(opts: MovementColumnFilters): Promise<InventoryMovement[]> {
+  const batchSize = 1000;
+  let offset = 0;
+  const all: InventoryMovement[] = [];
+  const sortBy = opts.sortBy || 'created_at';
+  const ascending = opts.sortDir === 'asc';
+
+  while (true) {
+    const base = supabase
+      .from('inventory_movements')
+      .select('*, item:inventory_items(id, name, unit), project:projects(id, name)');
+    const { query: q, emptyShortCircuit } = applyMovementFiltersToQuery(base, opts);
+    if (emptyShortCircuit) return [];
+    const { data, error } = await q
+      .order(sortBy, { ascending })
+      .range(offset, offset + batchSize - 1);
+    if (error) throw error;
+    const chunk = (data || []) as InventoryMovement[];
+    all.push(...chunk);
+    if (chunk.length < batchSize) break;
+    offset += batchSize;
+  }
+  return all;
 }
 
 export function useCreateInventoryMovement() {
@@ -2292,9 +2495,10 @@ export function useUpdateToolAssignment() {
 }
 
 // ========== PURCHASE REQUESTS ==========
-export function usePurchaseRequests() {
+export function usePurchaseRequests(enabled = true) {
   return useQuery({
     queryKey: ['purchase_requests'],
+    enabled,
     queryFn: async () => {
       const { data, error } = await supabase.from('purchase_requests').select('*, project:projects(id, name), items:purchase_request_items(*)').order('created_at', { ascending: false });
       if (error) throw error;
@@ -2904,7 +3108,7 @@ export function useCategoriaConfig() {
       if (data && data.aclaraciones) {
         try {
           return JSON.parse(data.aclaraciones);
-        } catch(e) { return {}; }
+        } catch (e) { return {}; }
       }
       return {};
     },
@@ -2920,11 +3124,11 @@ export function useUpdateCategoriaConfig() {
         const { error } = await supabase.from('gastos_items').update({ aclaraciones: JSON.stringify(newConfig) }).eq('id', existing.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from('gastos_items').insert({ 
-          tenant_id: ECAR_TENANT_ID, 
-          categoria: 'varios', 
-          descripcion: '__CONFIG_CATEGORIAS__', 
-          aclaraciones: JSON.stringify(newConfig) 
+        const { error } = await supabase.from('gastos_items').insert({
+          tenant_id: ECAR_TENANT_ID,
+          categoria: 'varios',
+          descripcion: '__CONFIG_CATEGORIAS__',
+          aclaraciones: JSON.stringify(newConfig)
         });
         if (error) throw error;
       }
@@ -3533,7 +3737,7 @@ export function useCopyOpportunityFilesToBudget() {
         .from('opportunity_files')
         .select('*')
         .eq('opportunity_id', opportunityId);
-      
+
       if (fetchError) throw fetchError;
       if (!oppFiles || oppFiles.length === 0) return;
 
@@ -3713,7 +3917,7 @@ export function useCreateFuelLoad() {
     mutationFn: async (load: Partial<FuelLoad>) => {
       const { data, error } = await supabase.from('fuel_loads').insert({ ...load, tenant_id: ECAR_TENANT_ID }).select().single();
       if (error) throw error;
-      
+
       if (load.vehicle_id) {
         const vehicleUpdates: Record<string, number> = {};
         if (load.odometer_km) vehicleUpdates.current_km = load.odometer_km;
@@ -3722,7 +3926,7 @@ export function useCreateFuelLoad() {
           await supabase.from('fuel_vehicles').update(vehicleUpdates).eq('id', load.vehicle_id);
         }
       }
-      
+
       return data;
     },
     onSuccess: () => {
@@ -4044,7 +4248,7 @@ export function useDeleteOpportunity() {
     mutationFn: async (id: string) => {
       // 1. Eliminar archivos asociados en la base de datos para evitar FK conflict
       await supabase.from('opportunity_files').delete().eq('opportunity_id', id);
-      
+
       // 2. Desvincular presupuestos asociados (setear a null)
       await supabase.from('budgets').update({ opportunity_id: null }).eq('opportunity_id', id);
 
@@ -4291,7 +4495,7 @@ export function useCreateWeeklyPayment() {
 export function useUpdateWeeklyPayment() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...updates }: { id: string; [key: string]: any }) => {
+    mutationFn: async ({ id, ...updates }: { id: string;[key: string]: any }) => {
       const { error } = await supabase.from('weekly_payments').update(updates).eq('id', id);
       if (error) throw error;
     },
@@ -4341,7 +4545,7 @@ export function useCreateWeeklyPaymentItem() {
 export function useUpdateWeeklyPaymentItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...updates }: { id: string; payment_id: string; [key: string]: any }) => {
+    mutationFn: async ({ id, ...updates }: { id: string; payment_id: string;[key: string]: any }) => {
       const { error } = await supabase.from('weekly_payment_items').update(updates).eq('id', id);
       if (error) throw error;
     },
@@ -4408,7 +4612,7 @@ export function useCreateWeeklyPayrollDetail() {
 export function useUpdateWeeklyPayrollDetail() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...updates }: { id: string; [key: string]: any }) => {
+    mutationFn: async ({ id, ...updates }: { id: string;[key: string]: any }) => {
       const { error } = await supabase.from('weekly_payroll_details').update(updates).eq('id', id);
       if (error) throw error;
     },
@@ -4536,15 +4740,16 @@ export function useAllFuelVehicles() {
   });
 }
 
-export function useLogisticsDeliveries() {
+export function useLogisticsDeliveries(enabled = true) {
   return useQuery({
     queryKey: ['logistics_deliveries'],
+    enabled,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('logistics_deliveries')
         .select('*, project:projects(id, name), vehicle:fuel_vehicles(id, code, description, plate), items:logistics_delivery_items(*)')
         .order('delivery_date', { ascending: false })
-        .limit(100);
+        .limit(50);
       if (error) throw error;
       return data as LogisticsDelivery[];
     },
@@ -4846,7 +5051,7 @@ export function useCreateObraControlTarea() {
       const cantPlan = Number(tarea.cantidad_plan) || 0;
       const persPlan = Number(tarea.personal_plan_count) || 1;
       const rendObj = Number(tarea.rendimiento_objetivo_h) || 0;
-      
+
       // Estimar horas planificadas basadas en horario
       let hsPlan = 8;
       if (tarea.hora_inicio_plan && tarea.hora_fin_plan) {
@@ -5006,7 +5211,7 @@ export function useUpdateObraControlTarea() {
   return useMutation({
     mutationFn: async ({ id, updates }: { id: string; updates: Partial<ObraControlTarea> }) => {
       const toUpdate: any = { ...updates, updated_at: new Date().toISOString() };
-      
+
       if (toUpdate.cantidad_plan !== undefined || toUpdate.personal_plan_count !== undefined) {
         const persPlan = Number(toUpdate.personal_plan_count) || 1;
         let hsPlan = 8;
@@ -5081,7 +5286,7 @@ export function useConsolidarTareaEnParteDiario() {
 
       // 3. Anexar al trabajo realizado del parte
       const textoTarea = `\n- [Tarea ${tarea.codigo_tarea}] ${tarea.actividad} en ${tarea.sector_nombre || 'Sector general'}${tarea.manzana ? ` Mza ${tarea.manzana}` : ''}${tarea.nodos_tramo ? ` Tramo ${tarea.nodos_tramo}` : ''}: Realizado ${tarea.cantidad_real} ${tarea.unidad_medida} (Rendimiento: ${tarea.rendimiento_real_h} ${tarea.unidad_medida}/h, ${tarea.cumplimiento_pct}% cumplimiento).`;
-      
+
       const nuevoTrabajo = parte.trabajo_realizado ? `${parte.trabajo_realizado}${textoTarea}` : textoTarea.trim();
 
       await supabase

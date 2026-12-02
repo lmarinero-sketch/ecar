@@ -5,11 +5,11 @@ import {
   LayoutGrid, Trash2, Edit3, ShoppingBag,
   CheckCircle2, ChevronDown, ChevronUp, ChevronRight, History, Zap, ArrowUpRight,
   TrendingUp, TrendingDown, Download, FileDown, RefreshCw,
-  Eye, Truck, Repeat, FileSpreadsheet, Building2, Printer, Shield, SlidersHorizontal
+  Eye, Truck, Repeat, FileSpreadsheet, Building2, Printer, Shield, SlidersHorizontal, ListFilter, ArrowUpDown
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
-  useInventoryItems, useCreateInventoryItem, useInventoryMovements,
+  useInventoryItems, useCreateInventoryItem, useInventoryMovements, usePaginatedInventoryMovements, fetchAllInventoryMovementsForExport, useMovementAuthors,
   useCreateInventoryMovement, useDeleteInventoryMovement, useTransferInventoryStock, useToolAssignments, useCreateToolAssignment,
   useUpdateToolAssignment, useUpdateInventoryItem, useProjects, useEmployees,
   useWarehouseShelves, useCreateWarehouseShelf, useUpdateWarehouseShelf, useDeleteWarehouseShelf,
@@ -17,7 +17,8 @@ import {
   useInventoryDeposits, useCreateDeposit, useUpdateDeposit, useDeleteDeposit,
   useInventoryCategories, useCreateInventoryCategory,
   usePurchaseRequests,
-  useAllPriceHistories,
+  usePaginatedPriceHistories,
+  useLogisticsDeliveries,
   useCreateLogisticsDelivery
 } from '../hooks/useData';
 import { useAuth } from '../contexts/AuthContext';
@@ -33,6 +34,9 @@ import { ShelfFrontView } from './warehouse/ShelfFrontView';
 import { PPEDeliveriesPanel } from './PPEDeliveriesPanel';
 import { ItemPriceHistoryModal } from './inventory/ItemPriceHistoryModal';
 import { KpiSkeleton, TableSkeleton } from './common/ClinicalSkeleton';
+import { ClinicalPagination } from './common/ClinicalPagination';
+
+const INVENTORY_PAGE_SIZE = 50;
 
 const fmt = (n: number) => `$${n.toLocaleString('es-AR', { maximumFractionDigits: 0 })}`;
 
@@ -821,13 +825,16 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
   const showPrices = canViewCosts;
   const isPanolero = profile?.role === 'panolero' || !showPrices;
   const { data: items, isLoading } = useInventoryItems();
-  const { data: movements } = useInventoryMovements();
   const { data: assignments } = useToolAssignments();
   const { data: projects } = useProjects();
   const { data: employees } = useEmployees();
   const { data: shelves } = useWarehouseShelves();
   const { data: deposits } = useInventoryDeposits();
-  const { data: purchaseRequests } = usePurchaseRequests();
+  const [showReserveModal, setShowReserveModal] = useState(false);
+  const [tab, setTab] = useState<Tab>(initialTab);
+  const { data: purchaseRequests } = usePurchaseRequests(
+    tab === 'reserved' || tab === 'movements' || showReserveModal
+  );
   const createItem = useCreateInventoryItem();
   const createMovement = useCreateInventoryMovement();
   const createAssignment = useCreateToolAssignment();
@@ -845,8 +852,6 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
   const deleteDeposit = useDeleteDeposit();
   const { data: dbCategories = [] } = useInventoryCategories();
   const createCategory = useCreateInventoryCategory();
-
-  const [tab, setTab] = useState<Tab>(initialTab);
 
   useEffect(() => {
     if (initialTab) {
@@ -947,10 +952,165 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
 
   const [expandedMovements, setExpandedMovements] = useState<Record<string, boolean>>({});
 
-  // Filtros del Kardex de Movimientos
+  // Paginación global de tablas (máx. 50 registros por página para bajo consumo de RAM y DOM)
+  const [stockPage, setStockPage] = useState(1);
+  const [movementsPage, setMovementsPage] = useState(1);
+  const [priceHistoryPage, setPriceHistoryPage] = useState(1);
+  const [returnedToolsPage, setReturnedToolsPage] = useState(1);
+  const [reservedPage, setReservedPage] = useState(1);
+  const [isExportingMovements, setIsExportingMovements] = useState(false);
+
+  // Filtros del Kardex de Movimientos (Barra superior + Cabeceras de Columna interactivas)
   const [movementFilterProject, setMovementFilterProject] = useState<string>('');
   const [movementFilterType, setMovementFilterType] = useState<string>('');
   const [movementSearch, setMovementSearch] = useState<string>('');
+  const [movColDateFrom, setMovColDateFrom] = useState<string>('');
+  const [movColDateTo, setMovColDateTo] = useState<string>('');
+  const [movColItemText, setMovColItemText] = useState<string>('');
+  const [movColMinQty, setMovColMinQty] = useState<string>('');
+  const [movColMaxQty, setMovColMaxQty] = useState<string>('');
+  const [movColRecipient, setMovColRecipient] = useState<string>('');
+  const [movColCreatedBy, setMovColCreatedBy] = useState<string>('');
+  const [movColNotes, setMovColNotes] = useState<string>('');
+  const [movSortBy, setMovSortBy] = useState<'created_at' | 'quantity'>('created_at');
+  const [movSortDir, setMovSortDir] = useState<'asc' | 'desc'>('desc');
+  const [openMovColFilter, setOpenMovColFilter] = useState<
+    null | 'date' | 'item' | 'type' | 'qty' | 'project' | 'author' | 'notes'
+  >(null);
+
+  const hasAnyMovementFilter = Boolean(
+    movementFilterProject ||
+      movementFilterType ||
+      movementSearch.trim() ||
+      movColDateFrom ||
+      movColDateTo ||
+      movColItemText.trim() ||
+      movColMinQty ||
+      movColMaxQty ||
+      movColRecipient.trim() ||
+      movColCreatedBy.trim() ||
+      movColNotes.trim() ||
+      movSortBy !== 'created_at' ||
+      movSortDir !== 'desc'
+  );
+
+  const clearAllMovementFilters = () => {
+    setMovementFilterProject('');
+    setMovementFilterType('');
+    setMovementSearch('');
+    setMovColDateFrom('');
+    setMovColDateTo('');
+    setMovColItemText('');
+    setMovColMinQty('');
+    setMovColMaxQty('');
+    setMovColRecipient('');
+    setMovColCreatedBy('');
+    setMovColNotes('');
+    setMovSortBy('created_at');
+    setMovSortDir('desc');
+    setOpenMovColFilter(null);
+  };
+
+  useEffect(() => {
+    setMovementsPage(1);
+    setExpandedMovements({});
+  }, [
+    movementFilterProject,
+    movementFilterType,
+    movementSearch,
+    movColDateFrom,
+    movColDateTo,
+    movColItemText,
+    movColMinQty,
+    movColMaxQty,
+    movColRecipient,
+    movColCreatedBy,
+    movColNotes,
+    movSortBy,
+    movSortDir,
+  ]);
+
+  const matchingMovementItemIds = useMemo(() => {
+    const q = movementSearch.trim().toLowerCase();
+    if (!q || !items) return [];
+    return items
+      .filter(
+        i =>
+          (i.name || '').toLowerCase().includes(q) ||
+          (i.item_code || '').toLowerCase().includes(q) ||
+          (i.barcode || '').toLowerCase().includes(q)
+      )
+      .map(i => i.id)
+      .slice(0, 80);
+  }, [movementSearch, items]);
+
+  const movColMatchingItemIds = useMemo(() => {
+    const q = movColItemText.trim().toLowerCase();
+    if (!q || !items) return [];
+    return items
+      .filter(
+        i =>
+          (i.name || '').toLowerCase().includes(q) ||
+          (i.item_code || '').toLowerCase().includes(q) ||
+          (i.barcode || '').toLowerCase().includes(q)
+      )
+      .map(i => i.id)
+      .slice(0, 150);
+  }, [movColItemText, items]);
+
+  const movementFilterPayload = useMemo(
+    () => ({
+      projectId: movementFilterProject,
+      movementType: movementFilterType,
+      search: movementSearch,
+      matchingItemIds: matchingMovementItemIds,
+      dateFrom: movColDateFrom,
+      dateTo: movColDateTo,
+      itemFilterActive: movColItemText.trim().length > 0,
+      itemFilterIds: movColMatchingItemIds,
+      minQty: movColMinQty,
+      maxQty: movColMaxQty,
+      recipientFilter: movColRecipient,
+      createdByFilter: movColCreatedBy,
+      notesFilter: movColNotes,
+      sortBy: movSortBy,
+      sortDir: movSortDir,
+    }),
+    [
+      movementFilterProject,
+      movementFilterType,
+      movementSearch,
+      matchingMovementItemIds,
+      movColDateFrom,
+      movColDateTo,
+      movColItemText,
+      movColMatchingItemIds,
+      movColMinQty,
+      movColMaxQty,
+      movColRecipient,
+      movColCreatedBy,
+      movColNotes,
+      movSortBy,
+      movSortDir,
+    ]
+  );
+
+  const {
+    data: paginatedMovementsData,
+    isLoading: isLoadingMovements,
+    isFetching: isFetchingMovements,
+  } = usePaginatedInventoryMovements({
+    page: movementsPage,
+    pageSize: INVENTORY_PAGE_SIZE,
+    ...movementFilterPayload,
+    enabled: tab === 'movements',
+  });
+
+  const { data: movementAuthors = [] } = useMovementAuthors(tab === 'movements');
+  const { data: logisticsDeliveries = [] } = useLogisticsDeliveries(tab === 'movements');
+
+  const movements = paginatedMovementsData?.rows || [];
+  const totalMovementsCount = paginatedMovementsData?.totalCount ?? 0;
 
   const availableProjectsForFilter = useMemo(() => {
     const list: { id: string; name: string }[] = [];
@@ -963,68 +1123,39 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
       }
     });
 
-    (movements || []).forEach(m => {
-      const p = m.project as any;
-      if (p?.id && !seen.has(p.id)) {
-        seen.add(p.id);
-        list.push({ id: p.id, name: p.name || 'Obra sin nombre' });
-      } else if (m.project_id && !seen.has(m.project_id)) {
-        seen.add(m.project_id);
-        list.push({ id: m.project_id, name: p?.name || `Obra (${m.project_id.slice(0, 6)})` });
-      }
-    });
-
     return list.sort((a, b) => a.name.localeCompare(b.name));
-  }, [projects, movements]);
+  }, [projects]);
 
-  const filteredMovements = useMemo(() => {
-    if (!movements) return [];
-    return movements.filter(m => {
-      // Filtro por Obra de Destino
-      if (movementFilterProject) {
-        if (movementFilterProject === 'none') {
-          if (m.project_id || (m.project as any)?.id || (m.project as any)?.name) {
-            return false;
-          }
-        } else {
-          const mProjectId = m.project_id || (m.project as any)?.id;
-          const mProjectName = (m.project as any)?.name;
-          if (mProjectId !== movementFilterProject && mProjectName !== movementFilterProject) {
-            return false;
-          }
-        }
-      }
+  const itemsById = useMemo(() => {
+    const map = new Map<string, InventoryItem>();
+    (items || []).forEach(i => map.set(i.id, i));
+    return map;
+  }, [items]);
 
-      // Filtro por Tipo de Operación
-      if (movementFilterType && m.movement_type !== movementFilterType) {
-        return false;
-      }
+  const shelvesById = useMemo(() => {
+    const map = new Map<string, WarehouseShelf>();
+    (shelves || []).forEach(s => map.set(s.id, s));
+    return map;
+  }, [shelves]);
 
-      // Búsqueda por texto (Ítem, Usuario, Observación u Obra)
-      if (movementSearch.trim()) {
-        const q = movementSearch.toLowerCase().trim();
-        const itemName = ((m.item as any)?.name || '').toLowerCase();
-        const createdBy = (m.created_by || '').toLowerCase();
-        const notes = (m.notes || '').toLowerCase();
-        const projName = ((m.project as any)?.name || '').toLowerCase();
-        if (!itemName.includes(q) && !createdBy.includes(q) && !notes.includes(q) && !projName.includes(q)) {
-          return false;
-        }
-      }
+  const projectsById = useMemo(() => {
+    const map = new Map<string, any>();
+    (projects || []).forEach(p => map.set(p.id, p));
+    return map;
+  }, [projects]);
 
-      return true;
-    });
-  }, [movements, movementFilterProject, movementFilterType, movementSearch]);
+  // Los registros ya vienen filtrados y paginados de a 50 desde Supabase (sin tope de 500)
+  const filteredMovements = movements;
 
   const groupedMovements = useMemo(() => {
     if (!filteredMovements) return [];
     const groups = new Map<string, any>();
-    
+
     filteredMovements.forEach(m => {
-      // Group by exact minute, project, user, type and notes
+      // Group by minute, project, user, delivered_to, type and notes
       const timeKey = new Date(m.created_at).toISOString().slice(0, 16);
-      const groupKey = `${timeKey}_${m.project_id || 'none'}_${m.created_by || 'none'}_${m.movement_type}_${m.notes || 'none'}`;
-      
+      const groupKey = `${timeKey}_${m.project_id || 'none'}_${m.created_by || 'none'}_${m.delivered_to_text || 'none'}_${m.movement_type}_${m.notes || 'none'}`;
+
       if (!groups.has(groupKey)) {
         groups.set(groupKey, {
           id: groupKey,
@@ -1033,80 +1164,270 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
           project: m.project,
           project_id: m.project_id,
           created_by: m.created_by,
+          delivered_to_text: m.delivered_to_text || null,
+          assigned_to: m.assigned_to || null,
           notes: m.notes,
           items: []
         });
       }
       groups.get(groupKey).items.push(m);
     });
-    
-    return Array.from(groups.values()).sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-  }, [filteredMovements]);
+
+    return Array.from(groups.values())
+      .map(group => {
+        const ts = new Date(group.created_at).getTime();
+        const fullProject = (group.project_id ? projectsById.get(group.project_id) : null) || group.project || null;
+
+        // Cross-match with LogisticsDelivery (within ±4 min & same project)
+        const matchedDelivery = (logisticsDeliveries || []).find(ld => {
+          if (group.project_id && ld.project_id && ld.project_id !== group.project_id) return false;
+          const ldTime = ld.created_at ? new Date(ld.created_at).getTime() : 0;
+          return ldTime > 0 && Math.abs(ldTime - ts) <= 4 * 60 * 1000;
+        });
+
+        // Cross-match with PurchaseRequest (within ±4 min & same project)
+        const matchedRequest = (purchaseRequests || []).find(pr => {
+          if (group.project_id && pr.project_id && pr.project_id !== group.project_id) return false;
+          const prTime = pr.dispatched_at
+            ? new Date(pr.dispatched_at).getTime()
+            : pr.created_at
+            ? new Date(pr.created_at).getTime()
+            : 0;
+          return prTime > 0 && Math.abs(prTime - ts) <= 4 * 60 * 1000;
+        });
+
+        // Extract recipient/driver from movement, notes, or matched delivery/request
+        let recipientName =
+          group.delivered_to_text ||
+          matchedDelivery?.driver_name ||
+          (group.movement_type === 'out' ? matchedRequest?.requested_by : null) ||
+          '';
+        if (!recipientName && group.assigned_to) {
+          const empById = (employees || []).find(e => e.id === group.assigned_to);
+          if (empById) recipientName = empById.full_name;
+        }
+        if (!recipientName && group.notes) {
+          const matchEmp = group.notes.match(/(?:Retiró:|Empleado:|Entregado a:)\s*([^)|]+)/i);
+          if (matchEmp?.[1]) recipientName = matchEmp[1].trim();
+        }
+
+        const matchedEmployee = recipientName
+          ? (employees || []).find(
+              e => e.full_name.trim().toLowerCase() === recipientName.trim().toLowerCase()
+            )
+          : null;
+
+        const remitoNumber =
+          matchedDelivery?.remito_number ||
+          matchedDelivery?.dispatch_number ||
+          `MOV-${ts.toString().slice(-6)}`;
+
+        const enrichedItems = group.items.map((mov: any) => {
+          const catItem = itemsById.get(mov.item_id);
+          const shelf = catItem?.shelf_id ? shelvesById.get(catItem.shelf_id) : undefined;
+          const shelfLoc = shelf
+            ? formatShelfPosition(shelf.code, catItem?.shelf_position)
+            : catItem?.location || '—';
+          const qty = Number(mov.quantity) || 0;
+          const unitCost = Number(catItem?.unit_cost) || 0;
+          return {
+            movementId: mov.id,
+            itemId: mov.item_id,
+            code: catItem?.item_code || catItem?.barcode || '—',
+            barcode: catItem?.barcode || catItem?.item_code || '',
+            name: catItem?.name || mov.item?.name || 'Ítem sin nombre',
+            measure: catItem?.measure || '',
+            category: catItem?.category || 'General',
+            isTool: Boolean(catItem?.is_tool || catItem?.category === 'herramienta'),
+            unit: catItem?.unit || mov.item?.unit || 'un',
+            deposit: catItem?.deposit || matchedDelivery?.origin_deposit_name || 'Pañol Central',
+            shelfLocation: shelfLoc,
+            quantity: qty,
+            currentStock: catItem?.current_stock !== undefined ? Number(catItem.current_stock) : null,
+            minStock: Number(catItem?.min_stock) || 0,
+            unitCost,
+            subtotal: qty * unitCost,
+            catalogItem: catItem || null,
+          };
+        });
+
+        const totalUnits = enrichedItems.reduce((acc: number, it: any) => acc + it.quantity, 0);
+        const totalValue = enrichedItems.reduce((acc: number, it: any) => acc + it.subtotal, 0);
+        const depositsSet = Array.from(new Set(enrichedItems.map((it: any) => it.deposit).filter(Boolean)));
+
+        let receptionInfo: {
+          label: string;
+          badgeClass: string;
+          receivedBy?: string | null;
+          receivedAt?: string | null;
+          condition?: string | null;
+        } = {
+          label:
+            group.movement_type === 'out'
+              ? 'Despachado de Pañol'
+              : group.movement_type === 'in'
+              ? 'Ingreso Auditado'
+              : group.movement_type === 'return'
+              ? 'Devolución Registrada'
+              : 'Ajuste Registrado',
+          badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
+        };
+
+        if (matchedDelivery?.status === 'entregado' || matchedRequest?.status === 'received') {
+          receptionInfo = {
+            label: 'Recibido en Obra',
+            badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+            receivedBy: matchedDelivery?.received_by || matchedRequest?.received_by || null,
+            receivedAt: matchedDelivery?.received_at || matchedRequest?.received_at || null,
+            condition: matchedDelivery?.reception_condition || null,
+          };
+        } else if (matchedDelivery?.status === 'en_transito' || matchedRequest?.status === 'ordered') {
+          receptionInfo = {
+            label: 'En Tránsito a Obra',
+            badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+          };
+        }
+
+        const vehicleLabel = matchedDelivery?.vehicle
+          ? `${matchedDelivery.vehicle.code ? `${matchedDelivery.vehicle.code} · ` : ''}${matchedDelivery.vehicle.description || ''}${
+              matchedDelivery.vehicle.plate ? ` (${matchedDelivery.vehicle.plate})` : ''
+            }`.trim()
+          : '';
+
+        return {
+          ...group,
+          fullProject,
+          remitoNumber,
+          recipientName: recipientName || null,
+          matchedEmployee,
+          vehicleLabel: vehicleLabel || null,
+          receptionInfo,
+          enrichedItems,
+          totalUnits,
+          totalValue,
+          depositsLabel: depositsSet.join(', ') || 'Pañol Central',
+        };
+      })
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }, [filteredMovements, projectsById, logisticsDeliveries, purchaseRequests, employees, itemsById, shelvesById]);
 
   const toggleGroup = (id: string) => setExpandedMovements(prev => ({ ...prev, [id]: !prev[id] }));
 
-  const exportMovementsExcel = () => {
-    if (!filteredMovements || filteredMovements.length === 0) return;
+  const exportSingleMovementGroupExcel = (group: any) => {
+    const dateStr = new Date(group.created_at).toLocaleString('es-AR');
+    const rows = (group.enrichedItems || []).map((it: any) => ({
+      'Comprobante / Ref': group.remitoNumber,
+      'Fecha y Hora': dateStr,
+      'Operación':
+        group.movement_type === 'in'
+          ? 'Ingreso Stock'
+          : group.movement_type === 'out'
+          ? 'Egreso / Despacho'
+          : group.movement_type === 'return'
+          ? 'Devolución'
+          : 'Ajuste',
+      'Obra Destino': group.fullProject?.name || 'Sin Obra Asignada',
+      'Despachó / Registró': group.created_by || 'Pañol Central',
+      'Retiró / Receptor': group.recipientName || '—',
+      'Código / SKU': it.code,
+      'Ítem / Material': it.name,
+      'Medida': it.measure || '—',
+      'Categoría': it.category,
+      'Depósito': it.deposit,
+      'Ubicación': it.shelfLocation,
+      'Cantidad': it.quantity,
+      'Unidad': it.unit,
+      ...(showPrices ? { 'Costo Unit. ($)': it.unitCost, 'Subtotal ($)': it.subtotal } : {}),
+      'Observaciones': group.notes || '—',
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Detalle_Movimiento');
+    XLSX.writeFile(wb, `Detalle_${group.remitoNumber}.xlsx`);
+  };
 
-    const data = filteredMovements.map(m => {
-      const dateFormatted = new Date(m.created_at).toLocaleString('es-AR', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
+  const exportMovementsExcel = async () => {
+    if (totalMovementsCount === 0 || isExportingMovements) return;
+    setIsExportingMovements(true);
+    try {
+      const allRows = await fetchAllInventoryMovementsForExport(movementFilterPayload);
+
+      if (!allRows || allRows.length === 0) return;
+
+      const data = allRows.map(m => {
+        const dateFormatted = new Date(m.created_at).toLocaleString('es-AR', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+
+        const typeLabel =
+          m.movement_type === 'in'
+            ? 'Ingreso Stock'
+            : m.movement_type === 'out'
+            ? 'Egreso / Despacho a Obra'
+            : m.movement_type === 'return'
+            ? 'Devolución'
+            : 'Ajuste de Stock';
+
+        const projectName =
+          (m.project as any)?.name ||
+          projects?.find(p => p.id === m.project_id)?.name ||
+          'Sin Obra Asignada';
+        const fullIt = itemsById.get(m.item_id);
+        const itemName = fullIt?.name || (m.item as any)?.name || '—';
+        const unit = fullIt?.unit || (m.item as any)?.unit || 'un';
+
+        return {
+          'Fecha y Hora': dateFormatted,
+          'Tipo Operación': typeLabel,
+          'Obra Destino': projectName,
+          'Código / SKU': fullIt?.item_code || fullIt?.barcode || '—',
+          'Ítem / Material': itemName,
+          'Cantidad': Number(m.quantity) || 0,
+          'Unidad': unit,
+          'Responsable Pañol': m.created_by || 'Pañol Central',
+          'Retiró / Receptor': m.delivered_to_text || '—',
+          'Detalle / Referencia': m.notes || 'Sin observaciones',
+        };
       });
 
-      const typeLabel = 
-        m.movement_type === 'in' ? 'Ingreso Stock' :
-        m.movement_type === 'out' ? 'Egreso / Despacho a Obra' :
-        m.movement_type === 'return' ? 'Devolución' : 'Ajuste de Stock';
+      const ws = XLSX.utils.json_to_sheet(data);
+      ws['!cols'] = [
+        { wch: 18 },
+        { wch: 24 },
+        { wch: 30 },
+        { wch: 16 },
+        { wch: 35 },
+        { wch: 12 },
+        { wch: 10 },
+        { wch: 25 },
+        { wch: 25 },
+        { wch: 40 },
+      ];
 
-      const projectName = (m.project as any)?.name || (projects?.find(p => p.id === m.project_id)?.name) || 'Sin Obra Asignada';
-      const itemName = (m.item as any)?.name || '—';
-      const unit = (m.item as any)?.unit || 'un';
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Kardex_Movimientos');
 
-      return {
-        'Fecha y Hora': dateFormatted,
-        'Tipo Operación': typeLabel,
-        'Obra Destino': projectName,
-        'Ítem / Material': itemName,
-        'Cantidad': Number(m.quantity) || 0,
-        'Unidad': unit,
-        'Responsable Pañol': m.created_by || 'Pañol Central',
-        'Detalle / Referencia': m.notes || 'Sin observaciones'
-      };
-    });
-
-    const ws = XLSX.utils.json_to_sheet(data);
-
-    // Ajuste de ancho de columnas para visualización clara en Excel
-    ws['!cols'] = [
-      { wch: 18 }, // Fecha y Hora
-      { wch: 26 }, // Tipo Operación
-      { wch: 30 }, // Obra Destino
-      { wch: 35 }, // Ítem / Material
-      { wch: 12 }, // Cantidad
-      { wch: 10 }, // Unidad
-      { wch: 25 }, // Responsable Pañol
-      { wch: 40 }  // Detalle / Referencia
-    ];
-
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Kardex_Movimientos");
-
-    let filenameSuffix = 'Todas_Las_Obras';
-    if (movementFilterProject) {
-      if (movementFilterProject === 'none') {
-        filenameSuffix = 'Sin_Obra';
-      } else {
-        const found = availableProjectsForFilter.find(p => p.id === movementFilterProject);
-        filenameSuffix = (found?.name || 'Obra').replace(/[^a-zA-Z0-9_-]/g, '_');
+      let filenameSuffix = 'Todas_Las_Obras';
+      if (movementFilterProject) {
+        if (movementFilterProject === 'none') {
+          filenameSuffix = 'Sin_Obra';
+        } else {
+          const found = availableProjectsForFilter.find(p => p.id === movementFilterProject);
+          filenameSuffix = (found?.name || 'Obra').replace(/[^a-zA-Z0-9_-]/g, '_');
+        }
       }
-    }
 
-    const todayStr = new Date().toISOString().split('T')[0];
-    XLSX.writeFile(wb, `Kardex_Movimientos_${filenameSuffix}_${todayStr}.xlsx`);
+      const todayStr = new Date().toISOString().split('T')[0];
+      XLSX.writeFile(wb, `Kardex_Movimientos_${filenameSuffix}_${todayStr}.xlsx`);
+    } catch (err: any) {
+      useModalStore.getState().showAlert('Error', err?.message || 'No se pudo exportar el Kardex.');
+    } finally {
+      setIsExportingMovements(false);
+    }
   };
 
   const [movForm, setMovForm] = useState({ movement_type: 'out' as 'in' | 'out' | 'return' | 'adjustment', quantity: '', notes: '', project_id: '' });
@@ -1126,9 +1447,14 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
   const [showImporter, setShowImporter] = useState(false);
   const [viewingShelf, setViewingShelf] = useState<WarehouseShelf | null>(null);
 
-  const { data: allPriceHistories = [] } = useAllPriceHistories();
+  const {
+    data: paginatedPricesData,
+    isFetching: isFetchingPrices,
+  } = usePaginatedPriceHistories(priceHistoryPage, INVENTORY_PAGE_SIZE, tab === 'price_history' && showPrices);
+  const allPriceHistories = paginatedPricesData?.rows || [];
+  const totalPriceHistoriesCount = paginatedPricesData?.totalCount ?? 0;
 
-  // Advanced Filters (Matching Image 2)
+  // Advanced & Column Header Filters (Stock General)
   const [filterDeposit, setFilterDeposit] = useState('');
   const [filterCode, setFilterCode] = useState('');
   const [filterProduct, setFilterProduct] = useState('');
@@ -1137,16 +1463,103 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
   const [filterSupplier, setFilterSupplier] = useState('');
   const [filterStockStatus, setFilterStockStatus] = useState('TODOS');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
-  const activeSecondaryFiltersCount = [filterShelf, filterCode, filterMeasure, filterRubro, filterSupplier].filter(Boolean).length;
+
+  const [openStockColFilter, setOpenStockColFilter] = useState<
+    null | 'code' | 'product' | 'measure' | 'rubro' | 'real' | 'cost' | 'total'
+  >(null);
+  const [stockSortBy, setStockSortBy] = useState<
+    'default' | 'code' | 'name' | 'measure' | 'rubro' | 'real' | 'cost' | 'total'
+  >('default');
+  const [stockSortDir, setStockSortDir] = useState<'asc' | 'desc'>('asc');
+  const [stockCodeMode, setStockCodeMode] = useState<'all' | 'with_code' | 'without_code'>('all');
+  const [stockColMinReal, setStockColMinReal] = useState('');
+  const [stockColMaxReal, setStockColMaxReal] = useState('');
+  const [stockColMinCost, setStockColMinCost] = useState('');
+  const [stockColMaxCost, setStockColMaxCost] = useState('');
+  const [stockColMinTotal, setStockColMinTotal] = useState('');
+  const [stockColMaxTotal, setStockColMaxTotal] = useState('');
+
+  const hasAnyStockColumnFilter = Boolean(
+    stockCodeMode !== 'all' ||
+      stockColMinReal ||
+      stockColMaxReal ||
+      stockColMinCost ||
+      stockColMaxCost ||
+      stockColMinTotal ||
+      stockColMaxTotal ||
+      stockSortBy !== 'default'
+  );
+
+  const clearAllStockFilters = () => {
+    setSearch('');
+    setFilterDeposit('');
+    setFilterShelf('');
+    setFilterCode('');
+    setFilterProduct('');
+    setFilterMeasure('');
+    setFilterRubro('');
+    setFilterSupplier('');
+    setFilterStockStatus('TODOS');
+    setStockCodeMode('all');
+    setStockColMinReal('');
+    setStockColMaxReal('');
+    setStockColMinCost('');
+    setStockColMaxCost('');
+    setStockColMinTotal('');
+    setStockColMaxTotal('');
+    setStockSortBy('default');
+    setStockSortDir('asc');
+    setOpenStockColFilter(null);
+  };
+
+  const activeSecondaryFiltersCount = [
+    filterShelf,
+    filterCode,
+    filterMeasure,
+    filterRubro,
+    filterSupplier,
+    stockCodeMode !== 'all' ? 'code' : '',
+    stockColMinReal || stockColMaxReal ? 'real' : '',
+    stockColMinCost || stockColMaxCost ? 'cost' : '',
+    stockColMinTotal || stockColMaxTotal ? 'total' : '',
+  ].filter(Boolean).length;
+
+  useEffect(() => {
+    setStockPage(1);
+  }, [
+    search,
+    filterDeposit,
+    filterShelf,
+    filterCode,
+    filterProduct,
+    filterMeasure,
+    filterRubro,
+    filterSupplier,
+    filterStockStatus,
+    stockCodeMode,
+    stockColMinReal,
+    stockColMaxReal,
+    stockColMinCost,
+    stockColMaxCost,
+    stockColMinTotal,
+    stockColMaxTotal,
+    stockSortBy,
+    stockSortDir,
+  ]);
 
   // Modals state
   const [selectedHistoryItem, setSelectedHistoryItem] = useState<InventoryItem | null>(null);
   const [showQuickAdjustment, setShowQuickAdjustment] = useState<InventoryItem | null>(null);
   const [quickAdjQty, setQuickAdjQty] = useState('');
   const [quickAdjNotes, setQuickAdjNotes] = useState('');
+  const [stockActionMenu, setStockActionMenu] = useState<{
+    item: InventoryItem;
+    top: number;
+    right: number;
+    openUp: boolean;
+  } | null>(null);
 
   // Reserve Stock State
-  const [showReserveModal, setShowReserveModal] = useState(false);
   const [reserveForm, setReserveForm] = useState({
     itemId: '',
     quantity: '',
@@ -1290,16 +1703,24 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
     return Array.from(set).sort();
   }, [items]);
 
+  const uniqueMeasures = useMemo(() => {
+    const set = new Set<string>();
+    (items || []).forEach(i => {
+      if (i.measure && i.measure.trim()) set.add(i.measure.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [items]);
+
   const filtered = useMemo(() => {
-    return (items || []).filter(i => {
+    const list = (items || []).filter(i => {
       // General search or specific search
       const q = search ? search.toLowerCase().trim() : '';
       if (q) {
         const shelfName = i.shelf_id ? (shelves || []).find(s => s.id === i.shelf_id)?.name?.toLowerCase() : '';
-        const matchSearch = 
-          i.name.toLowerCase().includes(q) || 
+        const matchSearch =
+          i.name.toLowerCase().includes(q) ||
           (i.item_code && i.item_code.toLowerCase().includes(q)) ||
-          (i.barcode && i.barcode.toLowerCase().includes(q)) || 
+          (i.barcode && i.barcode.toLowerCase().includes(q)) ||
           (i.shelf_position && i.shelf_position.toLowerCase().includes(q)) ||
           (i.location && i.location.toLowerCase().includes(q)) ||
           (shelfName && shelfName.includes(q));
@@ -1318,10 +1739,12 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
       }
 
       // Filter by Code
+      const rawCode = (i.item_code || i.barcode || '').trim();
+      if (stockCodeMode === 'with_code' && !rawCode) return false;
+      if (stockCodeMode === 'without_code' && rawCode) return false;
       if (filterCode.trim()) {
         const c = filterCode.toLowerCase().trim();
-        const itmCode = (i.item_code || i.barcode || '').toLowerCase();
-        if (!itmCode.includes(c)) return false;
+        if (!rawCode.toLowerCase().includes(c)) return false;
       }
 
       // Filter by Product Name
@@ -1333,7 +1756,11 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
       // Filter by Measure / Talla
       if (filterMeasure.trim()) {
         const m = filterMeasure.toLowerCase().trim();
-        if (!(i.measure || '').toLowerCase().includes(m)) return false;
+        if (m === '__sin_medida__') {
+          if ((i.measure || '').trim()) return false;
+        } else if (!(i.measure || '').toLowerCase().includes(m)) {
+          return false;
+        }
       }
 
       // Filter by Rubro
@@ -1351,25 +1778,90 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
       if (tab === 'tools') {
         return Boolean(
           i.is_tool ||
-          i.category === 'herramienta' ||
-          (i.rubro && i.rubro.toLowerCase().includes('herramienta')) ||
-          (i.name && i.name.toLowerCase().includes('herramienta')) ||
-          /amolador|rotomartillo|taladro|soldadora|morsa|nivel|termometro|manometro|calibre|fresadora|sierra|generador|motobomba|faja|arnes|tenaza|pinza|martillo|pala|pico|disco|corta hierro/i.test(i.name || '')
+            i.category === 'herramienta' ||
+            (i.rubro && i.rubro.toLowerCase().includes('herramienta')) ||
+            (i.name && i.name.toLowerCase().includes('herramienta')) ||
+            /amolador|rotomartillo|taladro|soldadora|morsa|nivel|termometro|manometro|calibre|fresadora|sierra|generador|motobomba|faja|arnes|tenaza|pinza|martillo|pala|pico|disco|corta hierro/i.test(i.name || '')
         );
       }
 
-      // Filter by Stock Status (Matching Image 2)
-      if (filterStockStatus === 'CON_STOCK' && i.current_stock <= 0) return false;
-      if (filterStockStatus === 'SIN_STOCK' && i.current_stock > 0) return false;
-      if (filterStockStatus === 'BAJO_MINIMO' && (i.current_stock > i.min_stock || i.min_stock === 0)) return false;
-      if (filterStockStatus === 'CON_RESERVA' && (!i.reserved_stock || i.reserved_stock <= 0)) return false;
+      // Filter by Stock Status
+      const real = Number(i.current_stock) || 0;
+      const resv = Number(i.reserved_stock) || 0;
+      const minS = Number(i.min_stock) || 0;
+      const cost = Number(i.unit_cost) || 0;
+      const totVal = real * cost;
+
+      if (filterStockStatus === 'CON_STOCK' && real <= 0) return false;
+      if (filterStockStatus === 'SIN_STOCK' && real > 0) return false;
+      if (filterStockStatus === 'BAJO_MINIMO' && (real > minS || minS === 0)) return false;
+      if (filterStockStatus === 'CON_RESERVA' && resv <= 0) return false;
+
+      // Column numeric range filters
+      if (stockColMinReal !== '' && !isNaN(Number(stockColMinReal)) && real < Number(stockColMinReal)) return false;
+      if (stockColMaxReal !== '' && !isNaN(Number(stockColMaxReal)) && real > Number(stockColMaxReal)) return false;
+      if (stockColMinCost !== '' && !isNaN(Number(stockColMinCost)) && cost < Number(stockColMinCost)) return false;
+      if (stockColMaxCost !== '' && !isNaN(Number(stockColMaxCost)) && cost > Number(stockColMaxCost)) return false;
+      if (stockColMinTotal !== '' && !isNaN(Number(stockColMinTotal)) && totVal < Number(stockColMinTotal)) return false;
+      if (stockColMaxTotal !== '' && !isNaN(Number(stockColMaxTotal)) && totVal > Number(stockColMaxTotal)) return false;
 
       // Filter category
       if (filterCat && i.category !== filterCat) return false;
 
       return true;
     });
-  }, [items, search, filterCat, filterDeposit, filterShelf, filterCode, filterProduct, filterMeasure, filterRubro, filterSupplier, filterStockStatus, tab, shelves]);
+
+    if (stockSortBy === 'default') return list;
+
+    const mul = stockSortDir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      switch (stockSortBy) {
+        case 'code':
+          return mul * (a.item_code || a.barcode || '').localeCompare(b.item_code || b.barcode || '');
+        case 'name':
+          return mul * (a.name || '').localeCompare(b.name || '');
+        case 'measure':
+          return mul * (a.measure || '').localeCompare(b.measure || '');
+        case 'rubro':
+          return mul * (a.rubro || a.category || '').localeCompare(b.rubro || b.category || '');
+        case 'real':
+          return mul * ((Number(a.current_stock) || 0) - (Number(b.current_stock) || 0));
+        case 'cost':
+          return mul * ((Number(a.unit_cost) || 0) - (Number(b.unit_cost) || 0));
+        case 'total': {
+          const tA = (Number(a.current_stock) || 0) * (Number(a.unit_cost) || 0);
+          const tB = (Number(b.current_stock) || 0) * (Number(b.unit_cost) || 0);
+          return mul * (tA - tB);
+        }
+        default:
+          return 0;
+      }
+    });
+  }, [
+    items,
+    search,
+    filterCat,
+    filterDeposit,
+    filterShelf,
+    filterCode,
+    filterProduct,
+    filterMeasure,
+    filterRubro,
+    filterSupplier,
+    filterStockStatus,
+    tab,
+    shelves,
+    deposits,
+    stockCodeMode,
+    stockColMinReal,
+    stockColMaxReal,
+    stockColMinCost,
+    stockColMaxCost,
+    stockColMinTotal,
+    stockColMaxTotal,
+    stockSortBy,
+    stockSortDir,
+  ]);
 
   const exportStockExcel = () => {
     const data = filtered.map(item => ({
@@ -2014,12 +2506,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
             <Package size={20} />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg font-bold text-slate-900 tracking-tight leading-tight">Depósito e Inventario Pañol</h2>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
-                PR-GL-01 §4.3
-              </span>
-            </div>
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight leading-tight">Depósito e Inventario Pañol</h2>
             <p className="text-xs text-slate-500 truncate mt-0.5">
               Control de materiales, herramientas eléctricas, estanterías A–E y entregas de EPP
             </p>
@@ -2208,21 +2695,17 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
               </button>
 
               <div className="flex items-center gap-1.5">
-                {(filterProduct || filterDeposit || filterStockStatus !== 'TODOS' || activeSecondaryFiltersCount > 0 || search) && (
+                {(filterProduct ||
+                  filterDeposit ||
+                  filterStockStatus !== 'TODOS' ||
+                  activeSecondaryFiltersCount > 0 ||
+                  hasAnyStockColumnFilter ||
+                  search) && (
                   <button
-                    onClick={() => {
-                      setSearch('');
-                      setFilterDeposit('');
-                      setFilterShelf('');
-                      setFilterCode('');
-                      setFilterProduct('');
-                      setFilterMeasure('');
-                      setFilterRubro('');
-                      setFilterSupplier('');
-                      setFilterStockStatus('TODOS');
-                    }}
+                    type="button"
+                    onClick={clearAllStockFilters}
                     className="px-2.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 border border-slate-200 transition-colors flex items-center gap-1"
-                    title="Limpiar filtros"
+                    title="Limpiar todos los filtros y ordenamientos"
                   >
                     <RefreshCw size={13} /> Limpiar
                   </button>
@@ -2311,11 +2794,16 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
 
           {/* TABLA "CONSULTA STOCK" */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-            <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
-              <h2 className="font-bold text-sm text-slate-800 flex items-center gap-2">
-                <Boxes size={16} className="text-ecar-blue" />
-                Stock ({filtered.length} artículos)
-              </h2>
+            <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="font-bold text-sm text-slate-800 flex items-center gap-2">
+                  <Boxes size={16} className="text-ecar-blue" />
+                  Stock ({filtered.length.toLocaleString('es-AR')} artículos)
+                </h2>
+                <span className="text-[11px] font-mono font-bold tabular-nums px-2.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600">
+                  Pág. {stockPage} de {Math.max(1, Math.ceil(filtered.length / INVENTORY_PAGE_SIZE))} · Máx. {INVENTORY_PAGE_SIZE}/pág.
+                </span>
+              </div>
               <div className="flex items-center gap-3 text-xs">
                 <span className="flex items-center gap-1 text-slate-500">
                   <span className="w-2.5 h-2.5 rounded-full bg-red-600" /> Sin Stock / Bajo Mínimo
@@ -2326,33 +2814,464 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
               </div>
             </div>
 
-            <div className="overflow-x-auto max-h-[65vh] overflow-y-auto">
+            {/* Chips de filtros activos en columnas de Stock */}
+            {(filterCode.trim() ||
+              stockCodeMode !== 'all' ||
+              filterDeposit ||
+              filterShelf ||
+              filterMeasure.trim() ||
+              filterRubro ||
+              stockColMinReal ||
+              stockColMaxReal ||
+              stockColMinCost ||
+              stockColMaxCost ||
+              stockColMinTotal ||
+              stockColMaxTotal ||
+              stockSortBy !== 'default') && (
+              <div className="px-4 py-2 bg-blue-50/50 border-b border-blue-100 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-bold text-slate-500 uppercase tracking-wider mr-1">Filtros activos:</span>
+                {stockSortBy !== 'default' && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Orden: {stockSortBy.toUpperCase()} ({stockSortDir === 'asc' ? '↑' : '↓'})
+                    <button type="button" onClick={() => setStockSortBy('default')} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+                {(filterCode.trim() || stockCodeMode !== 'all') && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Código: {filterCode || (stockCodeMode === 'with_code' ? 'Con código' : 'Sin código')}
+                    <button type="button" onClick={() => { setFilterCode(''); setStockCodeMode('all'); }} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+                {filterDeposit && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Depósito: {filterDeposit}
+                    <button type="button" onClick={() => setFilterDeposit('')} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+                {filterShelf && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Estantería: {(shelves || []).find(s => s.id === filterShelf)?.code || filterShelf}
+                    <button type="button" onClick={() => setFilterShelf('')} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+                {filterMeasure.trim() && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Medida: {filterMeasure === '__sin_medida__' ? 'Sin medida' : filterMeasure}
+                    <button type="button" onClick={() => setFilterMeasure('')} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+                {filterRubro && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Rubro: {filterRubro.toUpperCase()}
+                    <button type="button" onClick={() => setFilterRubro('')} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+                {(stockColMinReal || stockColMaxReal) && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Stock Real: {stockColMinReal || '0'}–{stockColMaxReal || '∞'}
+                    <button type="button" onClick={() => { setStockColMinReal(''); setStockColMaxReal(''); }} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+                {(stockColMinCost || stockColMaxCost) && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Costo: ${stockColMinCost || '0'}–${stockColMaxCost || '∞'}
+                    <button type="button" onClick={() => { setStockColMinCost(''); setStockColMaxCost(''); }} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+                {(stockColMinTotal || stockColMaxTotal) && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Total $: ${stockColMinTotal || '0'}–${stockColMaxTotal || '∞'}
+                    <button type="button" onClick={() => { setStockColMinTotal(''); setStockColMaxTotal(''); }} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={clearAllStockFilters}
+                  className="ml-auto text-red-600 hover:underline font-bold"
+                >
+                  Limpiar todos
+                </button>
+              </div>
+            )}
+
+            {/* Overlay para cerrar popovers de columna al hacer clic afuera */}
+            {openStockColFilter && (
+              <div
+                className="fixed inset-0 z-20"
+                onClick={() => setOpenStockColFilter(null)}
+              />
+            )}
+
+            <div className={`overflow-x-auto ${openStockColFilter ? 'min-h-[360px]' : ''}`}>
               <table className="w-full text-left text-xs border-collapse tabular-nums">
-                <thead className="sticky-thead bg-slate-100 text-slate-700 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200">
+                <thead className="sticky-thead bg-slate-100 text-slate-700 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200 relative z-30">
                   <tr>
                     <th className="py-3 px-3 w-8"></th>
-                    <th className="py-3 px-3">Código Producto</th>
-                    <th className="py-3 px-3">Producto</th>
-                    <th className="py-3 px-3">Talle / Medida</th>
-                    <th className="py-3 px-3">Rubro</th>
-                    <th className="py-3 px-3 text-center bg-slate-200/50">Stock Real</th>
-                    <th className="py-3 px-3 text-center">Stock Reservado</th>
-                    <th className="py-3 px-3 text-center font-bold">Stock Disponible</th>
-                    <th className="py-3 px-3 text-center">Stock Mínimo</th>
-                    <th className="py-3 px-3 text-center">Stock Ideal</th>
-                    {!isPanolero && <th className="py-3 px-3 text-right">Último Costo</th>}
-                    {!isPanolero && <th className="py-3 px-3 text-right text-emerald-700">Total ($)</th>}
-                    <th className="py-3 px-3 text-center">Acciones</th>
+
+                    {/* 1. CÓDIGO PRODUCTO */}
+                    <th className="py-2.5 px-3 relative">
+                      <button
+                        type="button"
+                        onClick={() => setOpenStockColFilter(openStockColFilter === 'code' ? null : 'code')}
+                        className={`inline-flex items-center gap-1 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
+                          filterCode.trim() || stockCodeMode !== 'all' || stockSortBy === 'code'
+                            ? 'bg-blue-50 text-ecar-blue font-bold'
+                            : 'hover:bg-slate-200/70 hover:text-ecar-blue'
+                        }`}
+                      >
+                        <span>Código Producto</span>
+                        <ListFilter size={12} className={filterCode.trim() || stockCodeMode !== 'all' || stockSortBy === 'code' ? 'text-ecar-blue' : 'text-slate-400'} />
+                      </button>
+                      {openStockColFilter === 'code' && (
+                        <div
+                          className="absolute left-0 top-full mt-1 w-64 bg-white border border-slate-200 rounded-xl shadow-xl p-3.5 z-40 normal-case font-normal text-slate-700 space-y-2.5"
+                          onClick={e => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                            <span className="text-xs font-bold text-slate-800">Código / SKU</span>
+                            {(filterCode || stockCodeMode !== 'all' || stockSortBy === 'code') && (
+                              <button type="button" onClick={() => { setFilterCode(''); setStockCodeMode('all'); if (stockSortBy === 'code') setStockSortBy('default'); }} className="text-[11px] font-semibold text-red-600 hover:underline">Limpiar</button>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button type="button" onClick={() => { setStockSortBy('code'); setStockSortDir('asc'); }} className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border ${stockSortBy === 'code' && stockSortDir === 'asc' ? 'bg-ecar-blue text-white border-ecar-blue' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}>Orden A → Z</button>
+                            <button type="button" onClick={() => { setStockSortBy('code'); setStockSortDir('desc'); }} className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border ${stockSortBy === 'code' && stockSortDir === 'desc' ? 'bg-ecar-blue text-white border-ecar-blue' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}>Orden Z → A</button>
+                          </div>
+                          <input
+                            type="text"
+                            autoFocus
+                            placeholder="Buscar código o barra..."
+                            value={filterCode}
+                            onChange={e => setFilterCode(e.target.value)}
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ecar-blue/25"
+                          />
+                          <div className="flex gap-1">
+                            {[
+                              { id: 'all' as const, label: 'Todos' },
+                              { id: 'with_code' as const, label: 'Con código' },
+                              { id: 'without_code' as const, label: 'Sin código' },
+                            ].map(m => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => setStockCodeMode(m.id)}
+                                className={`flex-1 py-1 rounded-md text-[11px] font-semibold border ${stockCodeMode === m.id ? 'bg-blue-50 text-ecar-blue border-blue-200' : 'bg-slate-50 text-slate-600 border-slate-200'}`}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </th>
+
+                    {/* 2. PRODUCTO (+ DEPÓSITO Y ESTANTERÍA) */}
+                    <th className="py-2.5 px-3 relative">
+                      <button
+                        type="button"
+                        onClick={() => setOpenStockColFilter(openStockColFilter === 'product' ? null : 'product')}
+                        className={`inline-flex items-center gap-1 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
+                          filterProduct.trim() || filterDeposit || filterShelf || stockSortBy === 'name'
+                            ? 'bg-blue-50 text-ecar-blue font-bold'
+                            : 'hover:bg-slate-200/70 hover:text-ecar-blue'
+                        }`}
+                      >
+                        <span>Producto</span>
+                        <ListFilter size={12} className={filterProduct.trim() || filterDeposit || filterShelf || stockSortBy === 'name' ? 'text-ecar-blue' : 'text-slate-400'} />
+                      </button>
+                      {openStockColFilter === 'product' && (
+                        <div
+                          className="absolute left-0 top-full mt-1 w-72 bg-white border border-slate-200 rounded-xl shadow-xl p-3.5 z-40 normal-case font-normal text-slate-700 space-y-2.5"
+                          onClick={e => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                            <span className="text-xs font-bold text-slate-800">Producto y Ubicación</span>
+                            {(filterProduct || filterDeposit || filterShelf || stockSortBy === 'name') && (
+                              <button type="button" onClick={() => { setFilterProduct(''); setFilterDeposit(''); setFilterShelf(''); if (stockSortBy === 'name') setStockSortBy('default'); }} className="text-[11px] font-semibold text-red-600 hover:underline">Limpiar</button>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button type="button" onClick={() => { setStockSortBy('name'); setStockSortDir('asc'); }} className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border ${stockSortBy === 'name' && stockSortDir === 'asc' ? 'bg-ecar-blue text-white border-ecar-blue' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}>Nombre A → Z</button>
+                            <button type="button" onClick={() => { setStockSortBy('name'); setStockSortDir('desc'); }} className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border ${stockSortBy === 'name' && stockSortDir === 'desc' ? 'bg-ecar-blue text-white border-ecar-blue' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}>Nombre Z → A</button>
+                          </div>
+                          <input
+                            type="text"
+                            autoFocus
+                            placeholder="Filtrar nombre del artículo..."
+                            value={filterProduct}
+                            onChange={e => setFilterProduct(e.target.value)}
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ecar-blue/25"
+                          />
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">Depósito</label>
+                            <select
+                              value={filterDeposit}
+                              onChange={e => setFilterDeposit(e.target.value)}
+                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                            >
+                              <option value="">Todos los depósitos</option>
+                              {(deposits || []).map(d => (
+                                <option key={d.id} value={d.name}>{d.name}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">Estantería</label>
+                            <select
+                              value={filterShelf}
+                              onChange={e => setFilterShelf(e.target.value)}
+                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                            >
+                              <option value="">Todas las estanterías</option>
+                              {(shelves || []).map(s => (
+                                <option key={s.id} value={s.id}>{s.code} - {s.name}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      )}
+                    </th>
+
+                    {/* 3. TALLE / MEDIDA */}
+                    <th className="py-2.5 px-3 relative">
+                      <button
+                        type="button"
+                        onClick={() => setOpenStockColFilter(openStockColFilter === 'measure' ? null : 'measure')}
+                        className={`inline-flex items-center gap-1 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
+                          filterMeasure.trim() || stockSortBy === 'measure'
+                            ? 'bg-blue-50 text-ecar-blue font-bold'
+                            : 'hover:bg-slate-200/70 hover:text-ecar-blue'
+                        }`}
+                      >
+                        <span>Talle / Medida</span>
+                        <ListFilter size={12} className={filterMeasure.trim() || stockSortBy === 'measure' ? 'text-ecar-blue' : 'text-slate-400'} />
+                      </button>
+                      {openStockColFilter === 'measure' && (
+                        <div
+                          className="absolute left-0 top-full mt-1 w-60 bg-white border border-slate-200 rounded-xl shadow-xl p-3.5 z-40 normal-case font-normal text-slate-700 space-y-2.5"
+                          onClick={e => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                            <span className="text-xs font-bold text-slate-800">Talle / Medida</span>
+                            {(filterMeasure || stockSortBy === 'measure') && (
+                              <button type="button" onClick={() => { setFilterMeasure(''); if (stockSortBy === 'measure') setStockSortBy('default'); }} className="text-[11px] font-semibold text-red-600 hover:underline">Limpiar</button>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            autoFocus
+                            placeholder="Ej: 110mm, 1/2, XL..."
+                            value={filterMeasure === '__sin_medida__' ? '' : filterMeasure}
+                            onChange={e => setFilterMeasure(e.target.value)}
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ecar-blue/25"
+                          />
+                          <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded-lg">
+                            <button
+                              type="button"
+                              onClick={() => { setFilterMeasure('__sin_medida__'); setOpenStockColFilter(null); }}
+                              className={`w-full px-2.5 py-1.5 text-left text-xs italic hover:bg-blue-50 hover:text-ecar-blue ${filterMeasure === '__sin_medida__' ? 'bg-blue-50 text-ecar-blue font-bold' : 'text-slate-500'}`}
+                            >
+                              — Sin medida asignada —
+                            </button>
+                            {uniqueMeasures
+                              .filter(m => !filterMeasure || filterMeasure === '__sin_medida__' || m.toLowerCase().includes(filterMeasure.toLowerCase()))
+                              .slice(0, 20)
+                              .map(m => (
+                                <button
+                                  key={m}
+                                  type="button"
+                                  onClick={() => { setFilterMeasure(m); setOpenStockColFilter(null); }}
+                                  className={`w-full px-2.5 py-1.5 text-left text-xs hover:bg-blue-50 hover:text-ecar-blue ${filterMeasure === m ? 'bg-blue-50 text-ecar-blue font-bold' : ''}`}
+                                >
+                                  {m}
+                                </button>
+                              ))}
+                          </div>
+                        </div>
+                      )}
+                    </th>
+
+                    {/* 4. RUBRO */}
+                    <th className="py-2.5 px-3 relative">
+                      <button
+                        type="button"
+                        onClick={() => setOpenStockColFilter(openStockColFilter === 'rubro' ? null : 'rubro')}
+                        className={`inline-flex items-center gap-1 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
+                          filterRubro || stockSortBy === 'rubro'
+                            ? 'bg-blue-50 text-ecar-blue font-bold'
+                            : 'hover:bg-slate-200/70 hover:text-ecar-blue'
+                        }`}
+                      >
+                        <span>Rubro</span>
+                        <ListFilter size={12} className={filterRubro || stockSortBy === 'rubro' ? 'text-ecar-blue' : 'text-slate-400'} />
+                      </button>
+                      {openStockColFilter === 'rubro' && (
+                        <div
+                          className="absolute left-0 top-full mt-1 w-56 bg-white border border-slate-200 rounded-xl shadow-xl p-2.5 z-40 normal-case font-normal text-slate-700 space-y-2"
+                          onClick={e => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-between border-b border-slate-100 pb-1.5 px-1">
+                            <span className="text-xs font-bold text-slate-800">Filtrar Rubro</span>
+                            {filterRubro && (
+                              <button type="button" onClick={() => setFilterRubro('')} className="text-[11px] font-semibold text-red-600 hover:underline">Limpiar</button>
+                            )}
+                          </div>
+                          <div className="max-h-48 overflow-y-auto space-y-0.5">
+                            <button
+                              type="button"
+                              onClick={() => { setFilterRubro(''); setOpenStockColFilter(null); }}
+                              className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold ${!filterRubro ? 'bg-blue-50 text-ecar-blue' : 'hover:bg-slate-50 text-slate-700'}`}
+                            >
+                              Todos los rubros
+                            </button>
+                            {uniqueRubros.map(r => (
+                              <button
+                                key={r}
+                                type="button"
+                                onClick={() => { setFilterRubro(r); setOpenStockColFilter(null); }}
+                                className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs uppercase font-semibold ${filterRubro === r ? 'bg-blue-50 text-ecar-blue' : 'hover:bg-slate-50 text-slate-700'}`}
+                              >
+                                {r}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </th>
+
+                    {/* 5. STOCK REAL */}
+                    <th className="py-2.5 px-3 text-center bg-slate-200/50 relative">
+                      <button
+                        type="button"
+                        onClick={() => setOpenStockColFilter(openStockColFilter === 'real' ? null : 'real')}
+                        className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md transition-colors cursor-pointer ${
+                          stockColMinReal || stockColMaxReal || stockSortBy === 'real' || filterStockStatus === 'CON_STOCK' || filterStockStatus === 'SIN_STOCK'
+                            ? 'bg-blue-50 text-ecar-blue font-bold'
+                            : 'hover:bg-slate-300/60 hover:text-ecar-blue'
+                        }`}
+                      >
+                        <span>Stock Real</span>
+                        <ListFilter size={12} className={stockColMinReal || stockColMaxReal || stockSortBy === 'real' ? 'text-ecar-blue' : 'text-slate-500'} />
+                      </button>
+                      {openStockColFilter === 'real' && (
+                        <div
+                          className="absolute left-1/2 -translate-x-1/2 top-full mt-1 w-60 bg-white border border-slate-200 rounded-xl shadow-xl p-3.5 z-40 normal-case font-normal text-left text-slate-700 space-y-2.5"
+                          onClick={e => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                            <span className="text-xs font-bold text-slate-800">Stock Real</span>
+                            {(stockColMinReal || stockColMaxReal || stockSortBy === 'real') && (
+                              <button type="button" onClick={() => { setStockColMinReal(''); setStockColMaxReal(''); if (stockSortBy === 'real') setStockSortBy('default'); }} className="text-[11px] font-semibold text-red-600 hover:underline">Limpiar</button>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button type="button" onClick={() => { setStockSortBy('real'); setStockSortDir('desc'); }} className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border ${stockSortBy === 'real' && stockSortDir === 'desc' ? 'bg-ecar-blue text-white border-ecar-blue' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}>Mayor a menor</button>
+                            <button type="button" onClick={() => { setStockSortBy('real'); setStockSortDir('asc'); }} className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border ${stockSortBy === 'real' && stockSortDir === 'asc' ? 'bg-ecar-blue text-white border-ecar-blue' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}>Menor a mayor</button>
+                          </div>
+                          <div className="flex gap-1">
+                            <button type="button" onClick={() => { setStockColMinReal('0.01'); setStockColMaxReal(''); }} className="flex-1 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">&gt; 0 Con stock</button>
+                            <button type="button" onClick={() => { setStockColMinReal('0'); setStockColMaxReal('0'); }} className="flex-1 py-1 rounded-md text-[11px] font-semibold bg-red-50 text-red-700 border border-red-200">= 0 Agotado</button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div><label className="block text-[10px] font-semibold text-slate-500">Mínimo</label><input type="number" value={stockColMinReal} onChange={e => setStockColMinReal(e.target.value)} className="w-full px-2 py-1 border border-slate-300 rounded-lg text-xs font-mono" placeholder="0" /></div>
+                            <div><label className="block text-[10px] font-semibold text-slate-500">Máximo</label><input type="number" value={stockColMaxReal} onChange={e => setStockColMaxReal(e.target.value)} className="w-full px-2 py-1 border border-slate-300 rounded-lg text-xs font-mono" placeholder="∞" /></div>
+                          </div>
+                        </div>
+                      )}
+                    </th>
+
+                    {/* 6. ÚLTIMO COSTO */}
+                    {!isPanolero && (
+                      <th className="py-2.5 px-3 text-right relative">
+                        <button
+                          type="button"
+                          onClick={() => setOpenStockColFilter(openStockColFilter === 'cost' ? null : 'cost')}
+                          className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md transition-colors cursor-pointer ${
+                            stockColMinCost || stockColMaxCost || stockSortBy === 'cost'
+                              ? 'bg-blue-50 text-ecar-blue font-bold'
+                              : 'hover:bg-slate-200/70 hover:text-ecar-blue'
+                          }`}
+                        >
+                          <span>Último Costo</span>
+                          <ListFilter size={12} className={stockColMinCost || stockColMaxCost || stockSortBy === 'cost' ? 'text-ecar-blue' : 'text-slate-400'} />
+                        </button>
+                        {openStockColFilter === 'cost' && (
+                          <div
+                            className="absolute right-0 top-full mt-1 w-64 bg-white border border-slate-200 rounded-xl shadow-xl p-3.5 z-40 normal-case font-normal text-left text-slate-700 space-y-2.5"
+                            onClick={e => e.stopPropagation()}
+                          >
+                            <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                              <span className="text-xs font-bold text-slate-800">Último Costo ($)</span>
+                              {(stockColMinCost || stockColMaxCost || stockSortBy === 'cost') && (
+                                <button type="button" onClick={() => { setStockColMinCost(''); setStockColMaxCost(''); if (stockSortBy === 'cost') setStockSortBy('default'); }} className="text-[11px] font-semibold text-red-600 hover:underline">Limpiar</button>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button type="button" onClick={() => { setStockSortBy('cost'); setStockSortDir('desc'); }} className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border ${stockSortBy === 'cost' && stockSortDir === 'desc' ? 'bg-ecar-blue text-white border-ecar-blue' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}>Mayor precio</button>
+                              <button type="button" onClick={() => { setStockSortBy('cost'); setStockSortDir('asc'); }} className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border ${stockSortBy === 'cost' && stockSortDir === 'asc' ? 'bg-ecar-blue text-white border-ecar-blue' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}>Menor precio</button>
+                            </div>
+                            <div className="flex gap-1">
+                              <button type="button" onClick={() => { setStockColMinCost('0.01'); setStockColMaxCost(''); }} className="flex-1 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Con precio (&gt; $0)</button>
+                              <button type="button" onClick={() => { setStockColMinCost('0'); setStockColMaxCost('0'); }} className="flex-1 py-1 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">Sin precio ($0)</button>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div><label className="block text-[10px] font-semibold text-slate-500">Costo Mín ($)</label><input type="number" value={stockColMinCost} onChange={e => setStockColMinCost(e.target.value)} className="w-full px-2 py-1 border border-slate-300 rounded-lg text-xs font-mono" placeholder="0" /></div>
+                              <div><label className="block text-[10px] font-semibold text-slate-500">Costo Máx ($)</label><input type="number" value={stockColMaxCost} onChange={e => setStockColMaxCost(e.target.value)} className="w-full px-2 py-1 border border-slate-300 rounded-lg text-xs font-mono" placeholder="∞" /></div>
+                            </div>
+                          </div>
+                        )}
+                      </th>
+                    )}
+
+                    {/* 11. TOTAL ($) */}
+                    {!isPanolero && (
+                      <th className="py-2.5 px-3 text-right text-emerald-700 relative">
+                        <button
+                          type="button"
+                          onClick={() => setOpenStockColFilter(openStockColFilter === 'total' ? null : 'total')}
+                          className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md transition-colors cursor-pointer ${
+                            stockColMinTotal || stockColMaxTotal || stockSortBy === 'total'
+                              ? 'bg-blue-50 text-ecar-blue font-bold'
+                              : 'hover:bg-slate-200/70 hover:text-emerald-800'
+                          }`}
+                        >
+                          <span>Total ($)</span>
+                          <ListFilter size={12} className={stockColMinTotal || stockColMaxTotal || stockSortBy === 'total' ? 'text-ecar-blue' : 'text-emerald-600'} />
+                        </button>
+                        {openStockColFilter === 'total' && (
+                          <div
+                            className="absolute right-0 top-full mt-1 w-64 bg-white border border-slate-200 rounded-xl shadow-xl p-3.5 z-40 normal-case font-normal text-left text-slate-700 space-y-2.5"
+                            onClick={e => e.stopPropagation()}
+                          >
+                            <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                              <span className="text-xs font-bold text-slate-800">Valorización Total ($)</span>
+                              {(stockColMinTotal || stockColMaxTotal || stockSortBy === 'total') && (
+                                <button type="button" onClick={() => { setStockColMinTotal(''); setStockColMaxTotal(''); if (stockSortBy === 'total') setStockSortBy('default'); }} className="text-[11px] font-semibold text-red-600 hover:underline">Limpiar</button>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button type="button" onClick={() => { setStockSortBy('total'); setStockSortDir('desc'); }} className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border ${stockSortBy === 'total' && stockSortDir === 'desc' ? 'bg-ecar-blue text-white border-ecar-blue' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}>Mayor valor</button>
+                              <button type="button" onClick={() => { setStockSortBy('total'); setStockSortDir('asc'); }} className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border ${stockSortBy === 'total' && stockSortDir === 'asc' ? 'bg-ecar-blue text-white border-ecar-blue' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}>Menor valor</button>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div><label className="block text-[10px] font-semibold text-slate-500">Total Mín ($)</label><input type="number" value={stockColMinTotal} onChange={e => setStockColMinTotal(e.target.value)} className="w-full px-2 py-1 border border-slate-300 rounded-lg text-xs font-mono" placeholder="0" /></div>
+                              <div><label className="block text-[10px] font-semibold text-slate-500">Total Máx ($)</label><input type="number" value={stockColMaxTotal} onChange={e => setStockColMaxTotal(e.target.value)} className="w-full px-2 py-1 border border-slate-300 rounded-lg text-xs font-mono" placeholder="∞" /></div>
+                            </div>
+                          </div>
+                        )}
+                      </th>
+                    )}
+
+                    <th className="py-2.5 px-3 text-center">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
-                  {filtered.map(item => {
+                  {filtered
+                    .slice((stockPage - 1) * INVENTORY_PAGE_SIZE, stockPage * INVENTORY_PAGE_SIZE)
+                    .map(item => {
                     const isExpanded = expandedItemId === item.id;
                     const isOutOfStock = Number(item.current_stock) === 0;
                     const isLowStock = Number(item.current_stock) <= Number(item.min_stock) && Number(item.min_stock) > 0;
-                    const reserved = Number(item.reserved_stock) || 0;
-                    const available = Math.max(0, Number(item.current_stock) - reserved);
-                    const ideal = Number(item.ideal_stock) || 0;
 
                     return (
                       <React.Fragment key={item.id}>
@@ -2408,26 +3327,6 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                             </span>
                           </td>
 
-                          {/* Stock Reservado */}
-                          <td className="py-2.5 px-3 text-center font-mono text-slate-500">
-                            {reserved.toFixed(2)}
-                          </td>
-
-                          {/* Stock Disponible */}
-                          <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900">
-                            {available.toFixed(2)}
-                          </td>
-
-                          {/* Stock Mínimo */}
-                          <td className="py-2.5 px-3 text-center font-mono text-slate-400">
-                            {(Number(item.min_stock) || 0).toFixed(2)}
-                          </td>
-
-                          {/* Stock Ideal */}
-                          <td className="py-2.5 px-3 text-center font-mono text-slate-400">
-                            {ideal.toFixed(2)}
-                          </td>
-
                           {/* Último Costo */}
                           {!isPanolero && (
                             <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-700">
@@ -2442,114 +3341,45 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                             </td>
                           )}
 
-                          {/* Acciones */}
-                          <td className="py-2.5 px-3 text-center">
-                            <div className="flex items-center justify-center gap-1">
-                              {/* Historial de Precios Button */}
-                              {showPrices && (
-                                <button
-                                  onClick={() => setSelectedHistoryItem(item)}
-                                  className="p-1.5 hover:bg-blue-50 text-slate-500 hover:text-blue-600 rounded-lg transition-colors"
-                                  title="Ver Historial de Precios y Variaciones ($ y %)"
-                                >
-                                  <TrendingUp size={15} />
-                                </button>
-                              )}
-
-                              {/* Kardex Movements Toggle */}
-                              <button
-                                onClick={() => setExpandedItemId(isExpanded ? null : item.id)}
-                                className={`p-1.5 rounded-lg transition-colors ${isExpanded ? 'bg-ecar-blue text-white' : 'hover:bg-slate-100 text-slate-500'}`}
-                                title="Ver Movimientos / Kardex"
-                              >
-                                <History size={15} />
-                              </button>
-
-                              {/* Ajuste Rápido de Stock */}
-                              <button
-                                onClick={() => {
-                                  setShowQuickAdjustment(item);
-                                  setQuickAdjQty(String(item.current_stock));
-                                  setQuickAdjNotes('');
-                                }}
-                                className="p-1.5 hover:bg-emerald-50 text-slate-500 hover:text-emerald-600 rounded-lg transition-colors"
-                                title="Ajuste rápido de existencias"
-                              >
-                                <Plus size={15} />
-                              </button>
-
-                              {/* Editar */}
-                              <button
-                                onClick={() => {
-                                  const { level, bin } = parseShelfPosition(item.shelf_position);
-                                  setShelfLevel(level);
-                                  setShelfBin(bin);
-
-                                  let detectedShelfId = item.shelf_id || '';
-                                  if (!detectedShelfId && item.shelf_position) {
-                                    const codeMatch = item.shelf_position.trim().toUpperCase().split('-')[0];
-                                    const matchingShelf = (shelves || []).find(s => s.code === codeMatch || s.code === `EST-${codeMatch}`);
-                                    if (matchingShelf) {
-                                      detectedShelfId = matchingShelf.id;
-                                    }
-                                  }
-
-                                  setEditingItem(item);
-                                  setNewItem({
-                                    name: item.name,
-                                    category: item.category as any,
-                                    unit: item.unit,
-                                    measure: item.measure || '',
-                                    current_stock: String(item.current_stock),
-                                    min_stock: String(item.min_stock),
-                                    unit_cost: String(item.unit_cost),
-                                    is_tool: item.is_tool,
-                                    barcode: item.barcode || '',
-                                    location: item.location || '',
-                                    deposit: item.deposit || deposits?.[0]?.name || 'ROQUE',
-                                    shelf_id: detectedShelfId,
-                                    shelf_position: item.shelf_position || '',
-                                    tool_status: 'operativa'
-                                  });
-                                  setShowNewItem(true);
-                                }}
-                                className="p-1.5 hover:bg-slate-100 text-slate-500 hover:text-slate-800 rounded-lg transition-colors"
-                                title="Editar producto"
-                              >
-                                <Edit3 size={15} />
-                              </button>
-
-                              {/* Código de Barras */}
-                              <button
-                                onClick={() => setShowBarcode(item)}
-                                className="p-1.5 hover:bg-slate-100 text-slate-500 hover:text-slate-800 rounded-lg transition-colors"
-                                title="Imprimir código de barras"
-                              >
-                                <Barcode size={15} />
-                              </button>
-
-                              {/* Eliminar (Admin) */}
-                              {isAdmin && (
-                                <button
-                                  onClick={async () => {
-                                    if (await useModalStore.getState().showConfirm('Confirmar', `¿Eliminar "${item.name}" del inventario?`)) {
-                                      deleteItem.mutateAsync(item.id);
-                                    }
-                                  }}
-                                  className="p-1.5 hover:bg-red-50 text-slate-400 hover:text-red-600 rounded-lg transition-colors"
-                                  title="Eliminar ítem"
-                                >
-                                  <Trash2 size={15} />
-                                </button>
-                              )}
-                            </div>
+                          {/* Acciones (Dropdown) */}
+                          <td className="py-2 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (stockActionMenu?.item.id === item.id) {
+                                  setStockActionMenu(null);
+                                  return;
+                                }
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const spaceBelow = window.innerHeight - rect.bottom;
+                                const openUp = spaceBelow < 240;
+                                setStockActionMenu({
+                                  item,
+                                  top: openUp ? rect.top - 6 : rect.bottom + 6,
+                                  right: Math.max(12, window.innerWidth - rect.right),
+                                  openUp,
+                                });
+                              }}
+                              className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                                stockActionMenu?.item.id === item.id
+                                  ? 'bg-ecar-blue text-white border-ecar-blue shadow-2xs'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-slate-300'
+                              }`}
+                            >
+                              <span>Acciones</span>
+                              <ChevronDown
+                                size={13}
+                                className={`transition-transform ${stockActionMenu?.item.id === item.id ? 'rotate-180' : ''}`}
+                              />
+                            </button>
                           </td>
                         </tr>
 
                         {/* Accordion Kardex Details */}
                         {isExpanded && (
                           <tr className="bg-slate-100/90 border-b-2 border-slate-300 shadow-inner">
-                            <td colSpan={isPanolero ? 11 : 12} className="p-4 bg-slate-100/90">
+                            <td colSpan={isPanolero ? 7 : 9} className="p-4 bg-slate-100/90">
                               <ItemMovementsAccordion
                                 item={item}
                                 projects={projects || []}
@@ -2570,7 +3400,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
 
                   {filtered.length === 0 && (
                     <tr>
-                      <td colSpan={12} className="py-12 text-center text-slate-400">
+                      <td colSpan={isPanolero ? 7 : 9} className="py-12 text-center text-slate-400">
                         <Package size={40} className="mx-auto mb-2 opacity-30" />
                         <p className="font-semibold text-slate-600">No se encontraron artículos con los filtros seleccionados</p>
                         <p className="text-xs text-slate-400 mt-1">Prueba limpiando los filtros o agregando nuevos ítems.</p>
@@ -2580,7 +3410,164 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                 </tbody>
               </table>
             </div>
+            <ClinicalPagination
+              currentPage={stockPage}
+              totalItems={filtered.length}
+              pageSize={INVENTORY_PAGE_SIZE}
+              onPageChange={setStockPage}
+              itemLabel="artículos"
+            />
           </div>
+
+          {/* Menú Desplegable Flotante de Acciones de Stock (Portal único en DOM) */}
+          {stockActionMenu &&
+            createPortal(
+              <div
+                className="fixed inset-0 z-[70]"
+                onClick={() => setStockActionMenu(null)}
+              >
+                <div
+                  style={{
+                    position: 'fixed',
+                    top: stockActionMenu.openUp ? undefined : stockActionMenu.top,
+                    bottom: stockActionMenu.openUp ? window.innerHeight - stockActionMenu.top : undefined,
+                    right: stockActionMenu.right,
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-56 bg-white rounded-xl border border-slate-200 shadow-xl py-1.5 text-xs font-medium text-slate-700 animate-in fade-in zoom-in-95 duration-100"
+                >
+                  <div className="px-3 py-1.5 border-b border-slate-100 text-[11px] font-bold text-slate-800 truncate">
+                    {stockActionMenu.item.name}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = stockActionMenu.item;
+                      setStockActionMenu(null);
+                      setExpandedItemId(expandedItemId === target.id ? null : target.id);
+                    }}
+                    className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2.5 text-slate-700 hover:text-ecar-blue transition-colors"
+                  >
+                    <History size={14} className="text-ecar-blue shrink-0" />
+                    <span>{expandedItemId === stockActionMenu.item.id ? 'Ocultar Kardex / Movimientos' : 'Ver Movimientos / Kardex'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = stockActionMenu.item;
+                      setStockActionMenu(null);
+                      setShowQuickAdjustment(target);
+                      setQuickAdjQty(String(target.current_stock));
+                      setQuickAdjNotes('');
+                    }}
+                    className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2.5 text-slate-700 hover:text-emerald-700 transition-colors"
+                  >
+                    <Plus size={14} className="text-emerald-600 shrink-0" />
+                    <span>Ajuste rápido de stock</span>
+                  </button>
+
+                  {showPrices && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = stockActionMenu.item;
+                        setStockActionMenu(null);
+                        setSelectedHistoryItem(target);
+                      }}
+                      className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2.5 text-slate-700 hover:text-blue-700 transition-colors"
+                    >
+                      <TrendingUp size={14} className="text-blue-600 shrink-0" />
+                      <span>Historial de precios</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = stockActionMenu.item;
+                      setStockActionMenu(null);
+                      const { level, bin } = parseShelfPosition(target.shelf_position);
+                      setShelfLevel(level);
+                      setShelfBin(bin);
+
+                      let detectedShelfId = target.shelf_id || '';
+                      if (!detectedShelfId && target.shelf_position) {
+                        const codeMatch = target.shelf_position.trim().toUpperCase().split('-')[0];
+                        const matchingShelf = (shelves || []).find(
+                          s => s.code === codeMatch || s.code === `EST-${codeMatch}`
+                        );
+                        if (matchingShelf) {
+                          detectedShelfId = matchingShelf.id;
+                        }
+                      }
+
+                      setEditingItem(target);
+                      setNewItem({
+                        name: target.name,
+                        category: target.category as any,
+                        unit: target.unit,
+                        measure: target.measure || '',
+                        current_stock: String(target.current_stock),
+                        min_stock: String(target.min_stock),
+                        unit_cost: String(target.unit_cost),
+                        is_tool: target.is_tool,
+                        barcode: target.barcode || '',
+                        location: target.location || '',
+                        deposit: target.deposit || deposits?.[0]?.name || 'ROQUE',
+                        shelf_id: detectedShelfId,
+                        shelf_position: target.shelf_position || '',
+                        tool_status: 'operativa',
+                      });
+                      setShowNewItem(true);
+                    }}
+                    className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2.5 text-slate-700 hover:text-slate-900 transition-colors"
+                  >
+                    <Edit3 size={14} className="text-slate-500 shrink-0" />
+                    <span>Editar artículo</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = stockActionMenu.item;
+                      setStockActionMenu(null);
+                      setShowBarcode(target);
+                    }}
+                    className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2.5 text-slate-700 hover:text-slate-900 transition-colors"
+                  >
+                    <Barcode size={14} className="text-slate-500 shrink-0" />
+                    <span>Imprimir etiqueta / barra</span>
+                  </button>
+
+                  {isAdmin && (
+                    <>
+                      <div className="my-1 border-t border-slate-100" />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const target = stockActionMenu.item;
+                          setStockActionMenu(null);
+                          if (
+                            await useModalStore
+                              .getState()
+                              .showConfirm('Confirmar', `¿Eliminar "${target.name}" del inventario?`)
+                          ) {
+                            deleteItem.mutateAsync(target.id);
+                          }
+                        }}
+                        className="w-full px-3 py-2 text-left hover:bg-red-50 flex items-center gap-2.5 text-red-600 font-semibold transition-colors"
+                      >
+                        <Trash2 size={14} className="text-red-500 shrink-0" />
+                        <span>Eliminar artículo</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>,
+              document.body
+            )}
         </div>
       )}
 
@@ -2626,7 +3613,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
-                  {(items || []).filter(i => (i.reserved_stock || 0) > 0).map(item => {
+                  {(items || [])
+                    .filter(i => (i.reserved_stock || 0) > 0)
+                    .slice((reservedPage - 1) * INVENTORY_PAGE_SIZE, reservedPage * INVENTORY_PAGE_SIZE)
+                    .map(item => {
                     const real = Number(item.current_stock) || 0;
                     const reserved = Number(item.reserved_stock) || 0;
                     const available = Math.max(0, real - reserved);
@@ -2667,6 +3657,13 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                 </tbody>
               </table>
             </div>
+            <ClinicalPagination
+              currentPage={reservedPage}
+              totalItems={(items || []).filter(i => (i.reserved_stock || 0) > 0).length}
+              pageSize={INVENTORY_PAGE_SIZE}
+              onPageChange={setReservedPage}
+              itemLabel="artículos comprometidos"
+            />
           </div>
 
           <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs">
@@ -2763,8 +3760,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                   Trazabilidad de variaciones de costos registrados factura por factura, con cálculo automático de diferencia en $ y porcentaje (%).
                 </p>
               </div>
-              <span className="px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full font-bold text-xs">
-                {allPriceHistories.length} registros de precios
+              <span className="px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full font-bold text-xs tabular-nums">
+                {totalPriceHistoriesCount.toLocaleString('es-AR')} registros de precios
               </span>
             </div>
 
@@ -2855,6 +3852,14 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                 </tbody>
               </table>
             </div>
+            <ClinicalPagination
+              currentPage={priceHistoryPage}
+              totalItems={totalPriceHistoriesCount}
+              pageSize={INVENTORY_PAGE_SIZE}
+              onPageChange={setPriceHistoryPage}
+              itemLabel="registros de precios"
+              isFetching={isFetchingPrices}
+            />
           </div>
         </div>
       )}
@@ -2864,9 +3869,6 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
         <div className="space-y-6">
           <div className="bg-slate-900 text-white p-5 rounded-2xl shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 mb-1.5">
-                <span>⚡</span> Control de Pañol & Préstamos de Herramientas
-              </div>
               <h3 className="font-extrabold text-lg text-white flex items-center gap-2">Gestión de Herramientas Eléctricas y de Mano</h3>
               <p className="text-xs text-slate-300">Despacho individual o múltiple por Remito oficial con asignación directa de préstamos a obra.</p>
             </div>
@@ -3233,7 +4235,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                     </tr>
                   </thead>
                   <tbody>
-                    {returnedAssignments.map(a => {
+                    {returnedAssignments
+                      .slice((returnedToolsPage - 1) * INVENTORY_PAGE_SIZE, returnedToolsPage * INVENTORY_PAGE_SIZE)
+                      .map(a => {
                       const isDamaged = a.status === 'damaged';
                       return (
                         <tr key={a.id} className={isDamaged ? 'bg-red-50/50' : ''}>
@@ -3261,6 +4265,13 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                     })}
                   </tbody>
                 </table>
+                <ClinicalPagination
+                  currentPage={returnedToolsPage}
+                  totalItems={returnedAssignments.length}
+                  pageSize={INVENTORY_PAGE_SIZE}
+                  onPageChange={setReturnedToolsPage}
+                  itemLabel="devoluciones"
+                />
               </div>
             ) : (
               <div className="text-center py-6 text-gray-400"><History size={28} className="mx-auto mb-2 opacity-30" /><p className="text-xs">No hay historial de devoluciones aún</p></div>
@@ -3271,37 +4282,42 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
 
       {/* Movements tab */}
       {tab === 'movements' && (
-        <div className="light-card overflow-hidden">
-          <div className="p-4 border-b border-gray-100 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="font-bold text-base flex items-center gap-2">
-                <span>📦</span> Kardex General de Movimientos y Registro de Pañol
-              </h3>
-              <p className="text-xs text-slate-300 mt-0.5">
-                Auditoría completa de entradas, salidas por despacho a obras y ajustes de stock.
-              </p>
+        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-blue-50 text-ecar-blue border border-blue-100 flex items-center justify-center shrink-0">
+                <History size={18} />
+              </div>
+              <div>
+                <h3 className="font-bold text-sm text-slate-900">
+                  Kardex General de Movimientos y Registro de Pañol
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Hacé clic en cualquier fila para desplegar el detalle completo de materiales enviados, responsables y trazabilidad.
+                </p>
+              </div>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-mono font-bold bg-white/10 px-3 py-1 rounded-lg text-sky-300">
-                {filteredMovements.length} {filteredMovements.length !== (movements || []).length ? `de ${(movements || []).length}` : ''} registros
+              <span className="text-xs font-mono font-bold tabular-nums bg-slate-100 text-slate-700 border border-slate-200 px-3 py-1 rounded-lg">
+                {totalMovementsCount.toLocaleString('es-AR')} registros totales · Pág. {movementsPage} ({INVENTORY_PAGE_SIZE}/pág.)
               </span>
             </div>
           </div>
 
           {/* Barra de Filtros y Exportación */}
-          <div className="p-4 bg-slate-50 border-b border-gray-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="p-3.5 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               {/* Filtro Mandatorio: Obra de Destino */}
-              <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-gray-300 shadow-xs">
-                <Building2 size={16} className="text-ecar-blue shrink-0" />
-                <label className="text-xs font-bold text-gray-700 whitespace-nowrap">Obra Destino:</label>
+              <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-slate-300 shadow-2xs">
+                <Building2 size={15} className="text-ecar-blue shrink-0" />
+                <label className="text-xs font-semibold text-slate-600 whitespace-nowrap">Obra Destino:</label>
                 <select
                   value={movementFilterProject}
                   onChange={(e) => setMovementFilterProject(e.target.value)}
-                  className="text-xs font-semibold text-gray-800 bg-transparent border-none focus:outline-none cursor-pointer max-w-[220px] truncate"
+                  className="text-xs font-semibold text-slate-800 bg-transparent border-none focus:outline-none cursor-pointer max-w-[220px] truncate"
                 >
-                  <option value="">🏢 Todas las Obras</option>
-                  <option value="none">— Sin Obra Asignada —</option>
+                  <option value="">Todas las Obras</option>
+                  <option value="none">Sin Obra Asignada</option>
                   {availableProjectsForFilter.map(p => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -3311,213 +4327,1191 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
               </div>
 
               {/* Filtro: Tipo de Operación */}
-              <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-gray-300 shadow-xs">
-                <label className="text-xs font-bold text-gray-700 whitespace-nowrap">Tipo:</label>
+              <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-slate-300 shadow-2xs">
+                <label className="text-xs font-semibold text-slate-600 whitespace-nowrap">Tipo:</label>
                 <select
                   value={movementFilterType}
                   onChange={(e) => setMovementFilterType(e.target.value)}
-                  className="text-xs font-semibold text-gray-800 bg-transparent border-none focus:outline-none cursor-pointer"
+                  className="text-xs font-semibold text-slate-800 bg-transparent border-none focus:outline-none cursor-pointer"
                 >
                   <option value="">Todos los tipos</option>
-                  <option value="out">🔴 Egreso / Despacho</option>
-                  <option value="in">🟢 Ingreso Stock</option>
-                  <option value="return">🔵 Devolución</option>
-                  <option value="adjustment">⚙️ Ajuste</option>
+                  <option value="out">Egreso / Despacho</option>
+                  <option value="in">Ingreso Stock</option>
+                  <option value="return">Devolución</option>
+                  <option value="adjustment">Ajuste</option>
                 </select>
               </div>
 
               {/* Filtro: Búsqueda por texto libre */}
               <div className="relative">
-                <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
-                  placeholder="Buscar ítem, pañolero, detalle..."
+                  placeholder="Buscar ítem, código, receptor, pañolero..."
                   value={movementSearch}
                   onChange={(e) => setMovementSearch(e.target.value)}
-                  className="pl-8 pr-3 py-1.5 bg-white border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-ecar-blue w-52 shadow-xs text-gray-800 placeholder-gray-400"
+                  className="pl-8 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ecar-blue/25 w-60 shadow-2xs text-slate-800 placeholder-slate-400"
                 />
               </div>
 
               {/* Botón limpiar filtros */}
-              {(movementFilterProject || movementFilterType || movementSearch) && (
+              {hasAnyMovementFilter && (
                 <button
-                  onClick={() => {
-                    setMovementFilterProject('');
-                    setMovementFilterType('');
-                    setMovementSearch('');
-                  }}
-                  className="text-xs text-gray-500 hover:text-red-600 font-semibold px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1 hover:bg-red-50 border border-transparent hover:border-red-200"
+                  type="button"
+                  onClick={clearAllMovementFilters}
+                  className="text-xs text-slate-600 hover:text-red-600 font-semibold px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1 hover:bg-red-50 border border-slate-200 hover:border-red-200 bg-white"
                   title="Restablecer todos los filtros"
                 >
-                  <X size={14} /> Limpiar filtros
+                  <X size={13} /> Limpiar todo
                 </button>
               )}
             </div>
 
-            {/* Botón Mandatorio: Exportar a Excel */}
-            <button
-              onClick={exportMovementsExcel}
-              disabled={filteredMovements.length === 0}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all shadow-xs ${
-                filteredMovements.length > 0
-                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white active:scale-95 cursor-pointer'
-                  : 'bg-gray-200 text-gray-400 cursor-not-allowed'
-              }`}
-              title="Descargar auditoría de movimientos en formato Excel (.xlsx)"
-            >
-              <FileSpreadsheet size={16} />
-              <span>Exportar Excel ({filteredMovements.length})</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {groupedMovements.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const anyOpen = groupedMovements.some(g => expandedMovements[g.id]);
+                    if (anyOpen) {
+                      setExpandedMovements({});
+                    } else {
+                      const next: Record<string, boolean> = {};
+                      groupedMovements.slice(0, 30).forEach(g => {
+                        next[g.id] = true;
+                      });
+                      setExpandedMovements(next);
+                    }
+                  }}
+                  className="px-3 py-2 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 transition-colors flex items-center gap-1.5"
+                >
+                  {groupedMovements.some(g => expandedMovements[g.id]) ? (
+                    <>
+                      <ChevronUp size={14} /> Contraer todos
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown size={14} /> Expandir recientes
+                    </>
+                  )}
+                </button>
+              )}
+
+              {/* Botón Mandatorio: Exportar a Excel */}
+              <button
+                type="button"
+                onClick={exportMovementsExcel}
+                disabled={totalMovementsCount === 0 || isExportingMovements}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all shadow-2xs ${
+                  totalMovementsCount > 0 && !isExportingMovements
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
+                    : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                }`}
+                title="Descargar auditoría completa de movimientos en formato Excel (.xlsx)"
+              >
+                <FileSpreadsheet size={15} />
+                <span>
+                  {isExportingMovements
+                    ? 'Exportando...'
+                    : `Exportar Excel (${totalMovementsCount.toLocaleString('es-AR')})`}
+                </span>
+              </button>
+            </div>
           </div>
 
-          {(groupedMovements || []).length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="data-table w-full">
-                <thead>
-                  <tr>
-                    <th>Fecha / Hora</th>
-                    <th>Ítem / Material</th>
-                    <th>Tipo Operación</th>
-                    <th className="text-center">Cantidad</th>
-                    <th>Obra Destino</th>
-                    <th>Responsable Pañol</th>
-                    <th>Detalle / Referencia</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(groupedMovements || []).map(group => (
-                    <React.Fragment key={group.id}>
-                      <tr className="hover:bg-slate-50 transition-colors cursor-pointer" onClick={() => toggleGroup(group.id)}>
-                        <td className="font-mono text-xs text-gray-500 whitespace-nowrap">
-                          {new Date(group.created_at).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                        </td>
-                        <td className="font-bold text-gray-800">
-                          <div className="flex items-center gap-2">
-                            {group.items.length === 1 ? (group.items[0].item as any)?.name || '—' : `📦 Varios ítems (${group.items.length})`}
-                            {group.items.length > 1 && (
-                              <button className="text-gray-400 hover:text-ecar-blue p-1 rounded-md">
-                                {expandedMovements[group.id] ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                        <td>
-                          <span className={`badge ${group.movement_type === 'in' ? 'badge-success' : group.movement_type === 'out' ? 'badge-danger' : group.movement_type === 'return' ? 'badge-info' : 'badge-neutral'}`}>
-                            {group.movement_type === 'in' ? '🟢 Ingreso Stock' : group.movement_type === 'out' ? '🔴 Egreso / Despacho' : group.movement_type === 'return' ? '🔵 Devolución' : '⚙️ Ajuste'}
-                          </span>
-                        </td>
-                        <td className="text-center font-mono font-bold text-sm text-gray-900">
-                          {group.items.length === 1 ? group.items[0].quantity : '—'}
-                        </td>
-                        <td className="text-gray-700 font-medium">{(group.project as any)?.name || '—'}</td>
-                        <td className="text-gray-800 font-bold text-xs bg-slate-100 px-2 py-1 rounded-md inline-block my-1">
-                          👤 {group.created_by || 'Pañol Central'}
-                        </td>
-                        <td className="text-gray-600 text-xs italic">
-                          <div className="flex items-center justify-between">
-                            <span>{group.notes || 'Sin observaciones'}</span>
-                            {group.movement_type === 'out' && (
-                              <div className="flex items-center gap-1 ml-2">
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    exportManualDispatchPdf({
-                                      project_name: (group.project as any)?.name || 'Obra no especificada',
-                                      dispatched_by: group.created_by || 'Usuario ECAR',
-                                      notes: group.notes,
-                                      items: group.items.map((i: any) => ({
-                                        description: i.item?.name || 'Ítem desconocido',
-                                        quantity: i.quantity,
-                                        unit: i.item?.unit || 'UN'
-                                      }))
-                                    });
-                                  }}
-                                  className="bg-orange-100 text-orange-700 hover:bg-orange-200 p-1.5 rounded text-xs font-bold flex items-center gap-1 shadow-sm transition-colors"
-                                  title="Descargar Remito PDF (A4)"
-                                >
-                                  <FileDown size={14} /> PDF
-                                </button>
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    printTicket55mmRemito({
-                                      remitoNumber: `REM-${new Date(group.created_at).getTime().toString().slice(-6)}`,
-                                      date: new Date(group.created_at),
-                                      origin: 'Pañol Central ECAR',
-                                      destination: (group.project as any)?.name || 'Obra / Uso General',
-                                      driverOrReceiver: group.created_by || 'Operario ECAR',
-                                      dispatchedBy: group.created_by || 'Pañol Central',
-                                      notes: group.notes || '',
-                                      items: group.items.map((i: any) => ({
-                                        code: i.item?.barcode || i.item?.item_code || '',
-                                        description: i.item?.name || 'Ítem',
-                                        quantity: i.quantity,
-                                        unit: i.item?.unit || 'un',
-                                      })),
-                                    });
-                                  }}
-                                  className="bg-slate-100 text-slate-700 hover:bg-slate-200 p-1.5 rounded text-xs font-bold flex items-center gap-1 shadow-sm transition-colors"
-                                  title="Imprimir ticket térmico (58mm)"
-                                >
-                                  <Printer size={14} /> 58mm
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                      {group.items.length > 1 && expandedMovements[group.id] && (
-                        <tr>
-                          <td colSpan={7} className="p-0 border-b-2 border-b-ecar-blue">
-                            <div className="bg-slate-50 p-4 pl-12 border-l-4 border-l-ecar-blue shadow-inner">
-                              <h4 className="text-xs font-bold text-gray-500 mb-2 uppercase">Detalle de ítems del despacho</h4>
-                              <table className="w-full text-xs text-left bg-white border border-slate-200 shadow-sm rounded-lg overflow-hidden">
-                                <thead className="bg-slate-100 border-b border-slate-200 text-slate-600">
-                                  <tr>
-                                    <th className="px-3 py-2 font-bold">Ítem / Material</th>
-                                    <th className="px-3 py-2 font-bold text-center">Cantidad</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100">
-                                  {group.items.map((it: any) => (
-                                    <tr key={it.id} className="hover:bg-slate-50">
-                                      <td className="px-3 py-2 font-medium text-slate-700">{it.item?.name || '—'}</td>
-                                      <td className="px-3 py-2 text-center font-mono font-bold">{it.quantity} {it.item?.unit || 'un'}</td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </React.Fragment>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="text-center py-12 text-gray-400">
-              <ArrowDownToLine size={48} className="mx-auto mb-3 opacity-30" />
-              <p className="text-sm font-medium">
-                {(movementFilterProject || movementFilterType || movementSearch)
-                  ? 'No se encontraron movimientos para los filtros seleccionados'
-                  : 'Sin movimientos aún'}
-              </p>
-              {(movementFilterProject || movementFilterType || movementSearch) && (
-                <button
-                  onClick={() => {
-                    setMovementFilterProject('');
-                    setMovementFilterType('');
-                    setMovementSearch('');
-                  }}
-                  className="mt-3 text-xs text-ecar-blue hover:underline font-bold"
-                >
-                  Restablecer filtros
-                </button>
+          {/* Chips de filtros activos por columna */}
+          {(movColDateFrom ||
+            movColDateTo ||
+            movColItemText.trim() ||
+            movColMinQty ||
+            movColMaxQty ||
+            movColRecipient.trim() ||
+            movColCreatedBy.trim() ||
+            movColNotes.trim()) && (
+            <div className="px-4 py-2 bg-blue-50/50 border-b border-blue-100 flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="font-bold text-slate-500 uppercase tracking-wider mr-1">Filtros de columna:</span>
+              {(movColDateFrom || movColDateTo) && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                  Fecha: {movColDateFrom || '...'} → {movColDateTo || '...'}
+                  <button type="button" onClick={() => { setMovColDateFrom(''); setMovColDateTo(''); }} className="hover:text-red-600"><X size={11} /></button>
+                </span>
+              )}
+              {movColItemText.trim() && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                  Ítem: {movColItemText}
+                  <button type="button" onClick={() => setMovColItemText('')} className="hover:text-red-600"><X size={11} /></button>
+                </span>
+              )}
+              {(movColMinQty || movColMaxQty) && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                  Cantidad: {movColMinQty || '0'} – {movColMaxQty || '∞'}
+                  <button type="button" onClick={() => { setMovColMinQty(''); setMovColMaxQty(''); }} className="hover:text-red-600"><X size={11} /></button>
+                </span>
+              )}
+              {movColRecipient.trim() && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                  Receptor: {movColRecipient}
+                  <button type="button" onClick={() => setMovColRecipient('')} className="hover:text-red-600"><X size={11} /></button>
+                </span>
+              )}
+              {movColCreatedBy.trim() && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                  Pañol: {movColCreatedBy}
+                  <button type="button" onClick={() => setMovColCreatedBy('')} className="hover:text-red-600"><X size={11} /></button>
+                </span>
+              )}
+              {movColNotes.trim() && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                  Ref: {movColNotes}
+                  <button type="button" onClick={() => setMovColNotes('')} className="hover:text-red-600"><X size={11} /></button>
+                </span>
               )}
             </div>
           )}
+
+          {/* Overlay transparente para cerrar popover de columna al hacer clic afuera */}
+          {openMovColFilter && (
+            <div
+              className="fixed inset-0 z-20"
+              onClick={() => setOpenMovColFilter(null)}
+            />
+          )}
+
+          <div className={`overflow-x-auto ${openMovColFilter ? 'min-h-[360px]' : ''}`}>
+            <table className="data-table w-full tabular-nums">
+              <thead className="sticky-thead relative z-30">
+                <tr>
+                  <th className="w-9 text-center"></th>
+
+                  {/* COLUMNA 1: FECHA / HORA */}
+                  <th className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setOpenMovColFilter(openMovColFilter === 'date' ? null : 'date')}
+                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
+                        movColDateFrom || movColDateTo || movSortBy === 'created_at' && movSortDir === 'asc'
+                          ? 'bg-blue-50 text-ecar-blue font-bold'
+                          : 'hover:bg-slate-200/60 hover:text-ecar-blue'
+                      }`}
+                    >
+                      <span>Fecha / Hora</span>
+                      <ListFilter size={13} className={movColDateFrom || movColDateTo ? 'text-ecar-blue' : 'text-slate-400'} />
+                    </button>
+                    {openMovColFilter === 'date' && (
+                      <div
+                        className="absolute left-0 top-full mt-1 w-64 bg-white border border-slate-200 rounded-xl shadow-xl p-3.5 z-40 normal-case font-normal text-slate-700 space-y-3"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                          <span className="text-xs font-bold text-slate-800">Filtrar y ordenar Fecha</span>
+                          {(movColDateFrom || movColDateTo) && (
+                            <button
+                              type="button"
+                              onClick={() => { setMovColDateFrom(''); setMovColDateTo(''); }}
+                              className="text-[11px] font-semibold text-red-600 hover:underline"
+                            >
+                              Limpiar
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => { setMovSortBy('created_at'); setMovSortDir('desc'); }}
+                            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 ${
+                              movSortBy === 'created_at' && movSortDir === 'desc'
+                                ? 'bg-ecar-blue text-white border-ecar-blue'
+                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            <ArrowUpDown size={11} /> Más recientes
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setMovSortBy('created_at'); setMovSortDir('asc'); }}
+                            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 ${
+                              movSortBy === 'created_at' && movSortDir === 'asc'
+                                ? 'bg-ecar-blue text-white border-ecar-blue'
+                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            <ArrowUpDown size={11} /> Más antiguos
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {[
+                            {
+                              label: 'Hoy',
+                              apply: () => {
+                                const d = new Date().toISOString().slice(0, 10);
+                                setMovColDateFrom(d);
+                                setMovColDateTo(d);
+                              },
+                            },
+                            {
+                              label: 'Últ. 7 días',
+                              apply: () => {
+                                const end = new Date();
+                                const start = new Date();
+                                start.setDate(end.getDate() - 7);
+                                setMovColDateFrom(start.toISOString().slice(0, 10));
+                                setMovColDateTo(end.toISOString().slice(0, 10));
+                              },
+                            },
+                            {
+                              label: 'Este mes',
+                              apply: () => {
+                                const now = new Date();
+                                const start = new Date(now.getFullYear(), now.getMonth(), 1);
+                                setMovColDateFrom(start.toISOString().slice(0, 10));
+                                setMovColDateTo(now.toISOString().slice(0, 10));
+                              },
+                            },
+                          ].map(preset => (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={preset.apply}
+                              className="px-2 py-1 rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-blue-50 hover:text-ecar-blue text-slate-700 transition-colors"
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="space-y-2 text-xs">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">Desde</label>
+                            <input
+                              type="date"
+                              value={movColDateFrom}
+                              onChange={e => setMovColDateFrom(e.target.value)}
+                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">Hasta</label>
+                            <input
+                              type="date"
+                              value={movColDateTo}
+                              onChange={e => setMovColDateTo(e.target.value)}
+                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </th>
+
+                  {/* COLUMNA 2: ÍTEM / MATERIAL */}
+                  <th className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setOpenMovColFilter(openMovColFilter === 'item' ? null : 'item')}
+                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
+                        movColItemText.trim()
+                          ? 'bg-blue-50 text-ecar-blue font-bold'
+                          : 'hover:bg-slate-200/60 hover:text-ecar-blue'
+                      }`}
+                    >
+                      <span>Ítem / Material</span>
+                      <ListFilter size={13} className={movColItemText.trim() ? 'text-ecar-blue' : 'text-slate-400'} />
+                    </button>
+                    {openMovColFilter === 'item' && (
+                      <div
+                        className="absolute left-0 top-full mt-1 w-72 bg-white border border-slate-200 rounded-xl shadow-xl p-3.5 z-40 normal-case font-normal text-slate-700 space-y-2.5"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                          <span className="text-xs font-bold text-slate-800">Filtrar Ítem o Código</span>
+                          {movColItemText && (
+                            <button
+                              type="button"
+                              onClick={() => setMovColItemText('')}
+                              className="text-[11px] font-semibold text-red-600 hover:underline"
+                            >
+                              Limpiar
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          autoFocus
+                          placeholder="Escribí nombre, código o SKU..."
+                          value={movColItemText}
+                          onChange={e => setMovColItemText(e.target.value)}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ecar-blue/25"
+                        />
+                        <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded-lg">
+                          {(items || [])
+                            .filter(i => {
+                              const q = movColItemText.trim().toLowerCase();
+                              if (!q) return true;
+                              return (
+                                (i.name || '').toLowerCase().includes(q) ||
+                                (i.item_code || '').toLowerCase().includes(q) ||
+                                (i.barcode || '').toLowerCase().includes(q)
+                              );
+                            })
+                            .slice(0, 15)
+                            .map(i => (
+                              <button
+                                key={i.id}
+                                type="button"
+                                onClick={() => {
+                                  setMovColItemText(i.name);
+                                  setOpenMovColFilter(null);
+                                }}
+                                className="w-full px-2.5 py-1.5 text-left text-xs hover:bg-blue-50 hover:text-ecar-blue flex items-center justify-between gap-2"
+                              >
+                                <span className="truncate font-medium">{i.name}</span>
+                                <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                                  {i.item_code || i.barcode || ''}
+                                </span>
+                              </button>
+                            ))}
+                        </div>
+                      </div>
+                    )}
+                  </th>
+
+                  {/* COLUMNA 3: TIPO OPERACIÓN */}
+                  <th className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setOpenMovColFilter(openMovColFilter === 'type' ? null : 'type')}
+                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
+                        movementFilterType
+                          ? 'bg-blue-50 text-ecar-blue font-bold'
+                          : 'hover:bg-slate-200/60 hover:text-ecar-blue'
+                      }`}
+                    >
+                      <span>Tipo Operación</span>
+                      <ListFilter size={13} className={movementFilterType ? 'text-ecar-blue' : 'text-slate-400'} />
+                    </button>
+                    {openMovColFilter === 'type' && (
+                      <div
+                        className="absolute left-0 top-full mt-1 w-52 bg-white border border-slate-200 rounded-xl shadow-xl p-2 z-40 normal-case font-normal text-slate-700 space-y-1"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        {[
+                          { id: '', label: 'Todos los tipos', dot: 'bg-slate-400' },
+                          { id: 'out', label: 'Egreso / Despacho', dot: 'bg-red-500' },
+                          { id: 'in', label: 'Ingreso Stock', dot: 'bg-emerald-500' },
+                          { id: 'return', label: 'Devolución', dot: 'bg-sky-500' },
+                          { id: 'adjustment', label: 'Ajuste', dot: 'bg-slate-600' },
+                        ].map(opt => (
+                          <button
+                            key={opt.id || 'all'}
+                            type="button"
+                            onClick={() => {
+                              setMovementFilterType(opt.id);
+                              setOpenMovColFilter(null);
+                            }}
+                            className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold flex items-center gap-2 transition-colors ${
+                              movementFilterType === opt.id
+                                ? 'bg-blue-50 text-ecar-blue'
+                                : 'hover:bg-slate-50 text-slate-700'
+                            }`}
+                          >
+                            <span className={`w-2 h-2 rounded-full ${opt.dot}`} />
+                            <span>{opt.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </th>
+
+                  {/* COLUMNA 4: CANTIDAD */}
+                  <th className="relative text-center">
+                    <button
+                      type="button"
+                      onClick={() => setOpenMovColFilter(openMovColFilter === 'qty' ? null : 'qty')}
+                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 rounded-md transition-colors cursor-pointer ${
+                        movColMinQty || movColMaxQty || movSortBy === 'quantity'
+                          ? 'bg-blue-50 text-ecar-blue font-bold'
+                          : 'hover:bg-slate-200/60 hover:text-ecar-blue'
+                      }`}
+                    >
+                      <span>Cantidad</span>
+                      <ListFilter size={13} className={movColMinQty || movColMaxQty || movSortBy === 'quantity' ? 'text-ecar-blue' : 'text-slate-400'} />
+                    </button>
+                    {openMovColFilter === 'qty' && (
+                      <div
+                        className="absolute left-1/2 -translate-x-1/2 top-full mt-1 w-60 bg-white border border-slate-200 rounded-xl shadow-xl p-3.5 z-40 normal-case font-normal text-left text-slate-700 space-y-2.5"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                          <span className="text-xs font-bold text-slate-800">Filtrar y ordenar Cantidad</span>
+                          {(movColMinQty || movColMaxQty || movSortBy === 'quantity') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMovColMinQty('');
+                                setMovColMaxQty('');
+                                setMovSortBy('created_at');
+                                setMovSortDir('desc');
+                              }}
+                              className="text-[11px] font-semibold text-red-600 hover:underline"
+                            >
+                              Limpiar
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => { setMovSortBy('quantity'); setMovSortDir('desc'); }}
+                            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 ${
+                              movSortBy === 'quantity' && movSortDir === 'desc'
+                                ? 'bg-ecar-blue text-white border-ecar-blue'
+                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            Mayor a menor
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setMovSortBy('quantity'); setMovSortDir('asc'); }}
+                            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 ${
+                              movSortBy === 'quantity' && movSortDir === 'asc'
+                                ? 'bg-ecar-blue text-white border-ecar-blue'
+                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            Menor a mayor
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">Mínimo</label>
+                            <input
+                              type="number"
+                              min="0"
+                              placeholder="0"
+                              value={movColMinQty}
+                              onChange={e => setMovColMinQty(e.target.value)}
+                              className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">Máximo</label>
+                            <input
+                              type="number"
+                              min="0"
+                              placeholder="∞"
+                              value={movColMaxQty}
+                              onChange={e => setMovColMaxQty(e.target.value)}
+                              className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-mono"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </th>
+
+                  {/* COLUMNA 5: OBRA DESTINO */}
+                  <th className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setOpenMovColFilter(openMovColFilter === 'project' ? null : 'project')}
+                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
+                        movementFilterProject || movColRecipient.trim()
+                          ? 'bg-blue-50 text-ecar-blue font-bold'
+                          : 'hover:bg-slate-200/60 hover:text-ecar-blue'
+                      }`}
+                    >
+                      <span>Obra Destino</span>
+                      <ListFilter size={13} className={movementFilterProject || movColRecipient.trim() ? 'text-ecar-blue' : 'text-slate-400'} />
+                    </button>
+                    {openMovColFilter === 'project' && (
+                      <div
+                        className="absolute left-0 top-full mt-1 w-72 bg-white border border-slate-200 rounded-xl shadow-xl p-3.5 z-40 normal-case font-normal text-slate-700 space-y-2.5"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                          <span className="text-xs font-bold text-slate-800">Obra Destino y Receptor</span>
+                          {(movementFilterProject || movColRecipient) && (
+                            <button
+                              type="button"
+                              onClick={() => { setMovementFilterProject(''); setMovColRecipient(''); }}
+                              className="text-[11px] font-semibold text-red-600 hover:underline"
+                            >
+                              Limpiar
+                            </button>
+                          )}
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">Obra / Proyecto</label>
+                          <select
+                            value={movementFilterProject}
+                            onChange={e => setMovementFilterProject(e.target.value)}
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white font-medium"
+                          >
+                            <option value="">Todas las Obras</option>
+                            <option value="none">Sin Obra Asignada</option>
+                            {availableProjectsForFilter.map(p => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">Retiró / Receptor</label>
+                          <input
+                            type="text"
+                            placeholder="Nombre de quien retiró..."
+                            value={movColRecipient}
+                            onChange={e => setMovColRecipient(e.target.value)}
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ecar-blue/25"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </th>
+
+                  {/* COLUMNA 6: RESPONSABLE PAÑOL */}
+                  <th className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setOpenMovColFilter(openMovColFilter === 'author' ? null : 'author')}
+                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
+                        movColCreatedBy.trim()
+                          ? 'bg-blue-50 text-ecar-blue font-bold'
+                          : 'hover:bg-slate-200/60 hover:text-ecar-blue'
+                      }`}
+                    >
+                      <span>Responsable Pañol</span>
+                      <ListFilter size={13} className={movColCreatedBy.trim() ? 'text-ecar-blue' : 'text-slate-400'} />
+                    </button>
+                    {openMovColFilter === 'author' && (
+                      <div
+                        className="absolute right-0 top-full mt-1 w-64 bg-white border border-slate-200 rounded-xl shadow-xl p-3.5 z-40 normal-case font-normal text-slate-700 space-y-2.5"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                          <span className="text-xs font-bold text-slate-800">Filtrar Responsable</span>
+                          {movColCreatedBy && (
+                            <button
+                              type="button"
+                              onClick={() => setMovColCreatedBy('')}
+                              className="text-[11px] font-semibold text-red-600 hover:underline"
+                            >
+                              Limpiar
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          autoFocus
+                          placeholder="Buscar email o nombre..."
+                          value={movColCreatedBy}
+                          onChange={e => setMovColCreatedBy(e.target.value)}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ecar-blue/25"
+                        />
+                        {movementAuthors.length > 0 && (
+                          <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded-lg">
+                            {movementAuthors
+                              .filter(a => !movColCreatedBy.trim() || a.toLowerCase().includes(movColCreatedBy.trim().toLowerCase()))
+                              .map(author => (
+                                <button
+                                  key={author}
+                                  type="button"
+                                  onClick={() => {
+                                    setMovColCreatedBy(author);
+                                    setOpenMovColFilter(null);
+                                  }}
+                                  className={`w-full px-2.5 py-1.5 text-left text-xs truncate hover:bg-blue-50 hover:text-ecar-blue ${
+                                    movColCreatedBy === author ? 'bg-blue-50 text-ecar-blue font-bold' : ''
+                                  }`}
+                                >
+                                  {author}
+                                </button>
+                              ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </th>
+
+                  {/* COLUMNA 7: DETALLE / REFERENCIA */}
+                  <th className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setOpenMovColFilter(openMovColFilter === 'notes' ? null : 'notes')}
+                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
+                        movColNotes.trim()
+                          ? 'bg-blue-50 text-ecar-blue font-bold'
+                          : 'hover:bg-slate-200/60 hover:text-ecar-blue'
+                      }`}
+                    >
+                      <span>Detalle / Referencia</span>
+                      <ListFilter size={13} className={movColNotes.trim() ? 'text-ecar-blue' : 'text-slate-400'} />
+                    </button>
+                    {openMovColFilter === 'notes' && (
+                      <div
+                        className="absolute right-0 top-full mt-1 w-64 bg-white border border-slate-200 rounded-xl shadow-xl p-3.5 z-40 normal-case font-normal text-slate-700 space-y-2.5"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                          <span className="text-xs font-bold text-slate-800">Filtrar Referencia / Nota</span>
+                          {movColNotes && (
+                            <button
+                              type="button"
+                              onClick={() => setMovColNotes('')}
+                              className="text-[11px] font-semibold text-red-600 hover:underline"
+                            >
+                              Limpiar
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          autoFocus
+                          placeholder="Ej: Remito, Ajuste, Devolución..."
+                          value={movColNotes}
+                          onChange={e => setMovColNotes(e.target.value)}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ecar-blue/25"
+                        />
+                        <div className="flex flex-wrap gap-1">
+                          {['Remito', 'Ingreso Inicial', 'Ajuste manual', 'Devolución'].map(chip => (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() => {
+                                setMovColNotes(chip);
+                                setOpenMovColFilter(null);
+                              }}
+                              className="px-2 py-1 rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-blue-50 hover:text-ecar-blue text-slate-700 transition-colors"
+                            >
+                              {chip}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {isLoadingMovements ? (
+                  <tr>
+                    <td colSpan={8} className="p-4">
+                      <TableSkeleton rows={6} cols={7} />
+                    </td>
+                  </tr>
+                ) : (groupedMovements || []).length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="text-center py-12 text-slate-400">
+                      <ArrowDownToLine size={40} className="mx-auto mb-2.5 opacity-30" />
+                      <p className="text-sm font-medium text-slate-600">
+                        {hasAnyMovementFilter
+                          ? 'No se encontraron movimientos para los filtros seleccionados'
+                          : 'Sin movimientos registrados aún'}
+                      </p>
+                      {hasAnyMovementFilter && (
+                        <button
+                          type="button"
+                          onClick={clearAllMovementFilters}
+                          className="mt-2.5 text-xs text-ecar-blue hover:underline font-bold"
+                        >
+                          Restablecer todos los filtros
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ) : (
+                  (groupedMovements || []).map(group => {
+                    const isExpanded = Boolean(expandedMovements[group.id]);
+                    const firstItem = group.enrichedItems?.[0];
+                    const isMulti = group.enrichedItems.length > 1;
+                    const previewNames = isMulti
+                      ? group.enrichedItems
+                          .slice(0, 2)
+                          .map((it: any) => it.name)
+                          .join(', ') + (group.enrichedItems.length > 2 ? ` +${group.enrichedItems.length - 2} más` : '')
+                      : '';
+
+                    return (
+                      <React.Fragment key={group.id}>
+                        <tr
+                          className={`hover:bg-slate-50/90 transition-colors cursor-pointer ${
+                            isExpanded ? 'bg-blue-50/40' : ''
+                          }`}
+                          onClick={() => toggleGroup(group.id)}
+                        >
+                          <td className="text-center px-2">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleGroup(group.id);
+                              }}
+                              className={`p-1 rounded-lg transition-all ${
+                                isExpanded
+                                  ? 'bg-ecar-blue text-white rotate-180 shadow-2xs'
+                                  : 'text-slate-400 hover:text-ecar-blue hover:bg-slate-100'
+                              }`}
+                              title={isExpanded ? 'Ocultar detalle completo' : 'Ver detalle completo del envío'}
+                            >
+                              <ChevronDown size={15} />
+                            </button>
+                          </td>
+
+                          <td className="font-mono text-xs text-slate-600 whitespace-nowrap">
+                            <div>
+                              {new Date(group.created_at).toLocaleString('es-AR', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </div>
+                            <div className="text-[10px] text-slate-400">{group.remitoNumber}</div>
+                          </td>
+
+                          <td>
+                            {isMulti ? (
+                              <div>
+                                <div className="flex items-center gap-1.5 font-bold text-slate-900 text-xs">
+                                  <Boxes size={14} className="text-ecar-blue shrink-0" />
+                                  <span>Envío múltiple ({group.enrichedItems.length} ítems)</span>
+                                </div>
+                                <div className="text-[11px] text-slate-500 truncate max-w-[260px] mt-0.5">
+                                  {previewNames}
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                                  {firstItem?.code && firstItem.code !== '—' && (
+                                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                                      {firstItem.code}
+                                    </span>
+                                  )}
+                                  <span>{firstItem?.name || '—'}</span>
+                                </div>
+                                {(firstItem?.measure || firstItem?.deposit) && (
+                                  <div className="text-[11px] text-slate-500 mt-0.5">
+                                    {firstItem?.measure ? `Medida: ${firstItem.measure} · ` : ''}
+                                    Depósito: {firstItem?.deposit || 'Pañol'}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </td>
+
+                          <td>
+                            <span
+                              className={`badge ${
+                                group.movement_type === 'in'
+                                  ? 'badge-success'
+                                  : group.movement_type === 'out'
+                                  ? 'badge-danger'
+                                  : group.movement_type === 'return'
+                                  ? 'badge-info'
+                                  : 'badge-neutral'
+                              }`}
+                            >
+                              {group.movement_type === 'in'
+                                ? 'Ingreso Stock'
+                                : group.movement_type === 'out'
+                                ? 'Egreso / Despacho'
+                                : group.movement_type === 'return'
+                                ? 'Devolución'
+                                : 'Ajuste'}
+                            </span>
+                          </td>
+
+                          <td className="text-center font-mono font-bold text-xs text-slate-900 whitespace-nowrap">
+                            {isMulti ? (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
+                                {group.totalUnits} u. totales
+                              </span>
+                            ) : (
+                              <span>
+                                {firstItem?.quantity ?? 0}{' '}
+                                <span className="text-[10px] font-normal text-slate-500">{firstItem?.unit || 'un'}</span>
+                              </span>
+                            )}
+                          </td>
+
+                          <td>
+                            <div className="text-slate-800 font-semibold text-xs">
+                              {group.fullProject?.name || '—'}
+                            </div>
+                            {group.recipientName && (
+                              <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
+                                <User size={11} className="text-slate-400 shrink-0" />
+                                <span className="truncate max-w-[190px]">Retiró: {group.recipientName}</span>
+                              </div>
+                            )}
+                          </td>
+
+                          <td>
+                            <span className="text-slate-700 font-semibold text-xs bg-slate-100 border border-slate-200/80 px-2 py-1 rounded-md inline-flex items-center gap-1">
+                              <User size={12} className="text-slate-500" />
+                              {group.created_by || 'Pañol Central'}
+                            </span>
+                          </td>
+
+                          <td className="text-slate-600 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="italic truncate max-w-[210px]">
+                                {group.notes || 'Sin observaciones'}
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {group.movement_type === 'out' && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        exportManualDispatchPdf({
+                                          project_name: group.fullProject?.name || 'Obra no especificada',
+                                          dispatched_by: group.created_by || 'Usuario ECAR',
+                                          delivered_to: group.recipientName || undefined,
+                                          notes: group.notes,
+                                          items: group.enrichedItems.map((i: any) => ({
+                                            description: i.measure ? `${i.name} (${i.measure})` : i.name,
+                                            quantity: i.quantity,
+                                            unit: i.unit || 'UN',
+                                          })),
+                                        });
+                                      }}
+                                      className="bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1 transition-colors"
+                                      title="Descargar Remito PDF (A4)"
+                                    >
+                                      <FileDown size={13} /> PDF
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        printTicket55mmRemito({
+                                          remitoNumber: group.remitoNumber,
+                                          date: new Date(group.created_at),
+                                          origin: group.depositsLabel || 'Pañol Central ECAR',
+                                          destination: group.fullProject?.name || 'Obra / Uso General',
+                                          driverOrReceiver: group.recipientName || group.created_by || 'Operario ECAR',
+                                          dispatchedBy: group.created_by || 'Pañol Central',
+                                          notes: group.notes || '',
+                                          items: group.enrichedItems.map((i: any) => ({
+                                            code: i.barcode || '',
+                                            description: i.measure ? `${i.name} (${i.measure})` : i.name,
+                                            quantity: i.quantity,
+                                            unit: i.unit || 'un',
+                                          })),
+                                        });
+                                      }}
+                                      className="bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1 transition-colors"
+                                      title="Imprimir ticket térmico (58mm)"
+                                    >
+                                      <Printer size={13} /> 58mm
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+
+                        {/* PANEL DESPLEGABLE COMPLETO (Para envíos individuales y múltiples) */}
+                        {isExpanded && (
+                          <tr>
+                            <td colSpan={8} className="p-0 border-b-2 border-b-ecar-blue/30">
+                              <div className="bg-slate-50/90 p-4 md:p-5 border-l-4 border-l-ecar-blue space-y-4">
+                                {/* 4 Tarjetas Clínicas de Auditoría */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                                  {/* 1. Comprobante y Fecha Exacta */}
+                                  <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs space-y-1">
+                                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                      Comprobante y Fecha Exacta
+                                    </div>
+                                    <div className="font-mono font-bold text-sm text-slate-900 flex items-center justify-between">
+                                      <span>{group.remitoNumber}</span>
+                                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                                        {group.enrichedItems.length} {group.enrichedItems.length === 1 ? 'ítem' : 'ítems'}
+                                      </span>
+                                    </div>
+                                    <div className="text-xs text-slate-600 font-mono">
+                                      {new Date(group.created_at).toLocaleString('es-AR', {
+                                        day: '2-digit',
+                                        month: '2-digit',
+                                        year: 'numeric',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                        second: '2-digit',
+                                      })}
+                                    </div>
+                                  </div>
+
+                                  {/* 2. Obra Destino y Origen */}
+                                  <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs space-y-1">
+                                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                      Origen y Destino
+                                    </div>
+                                    <div className="font-bold text-xs text-slate-900 truncate" title={group.fullProject?.name || 'Sin Obra Asignada'}>
+                                      Destino: {group.fullProject?.name || 'Pañol Central / Uso Interno'}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500">
+                                      Depósito Origen: <span className="font-semibold text-slate-700">{group.depositsLabel}</span>
+                                    </div>
+                                    {group.fullProject?.location && (
+                                      <div className="text-[11px] text-slate-500 truncate">
+                                        Ubicación Obra: {group.fullProject.location}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {/* 3. Responsables (Entrega y Retiro) */}
+                                  <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs space-y-1">
+                                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                      Responsables del Movimiento
+                                    </div>
+                                    <div className="text-xs text-slate-700">
+                                      <span className="text-slate-400">Pañol:</span>{' '}
+                                      <span className="font-semibold text-slate-900">{group.created_by || 'Pañol Central'}</span>
+                                    </div>
+                                    <div className="text-xs text-slate-700">
+                                      <span className="text-slate-400">Retiró / Chofer:</span>{' '}
+                                      <span className="font-semibold text-slate-900">
+                                        {group.recipientName || 'No especificado'}
+                                      </span>
+                                    </div>
+                                    {(group.matchedEmployee?.dni || group.matchedEmployee?.legajo || group.vehicleLabel) && (
+                                      <div className="text-[11px] text-slate-500 font-mono">
+                                        {group.matchedEmployee?.legajo ? `Leg. ${group.matchedEmployee.legajo} ` : ''}
+                                        {group.matchedEmployee?.dni ? `· DNI ${group.matchedEmployee.dni} ` : ''}
+                                        {group.vehicleLabel ? `· ${group.vehicleLabel}` : ''}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {/* 4. Estado Logístico y Observaciones */}
+                                  <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs space-y-1.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                        Estado y Observaciones
+                                      </span>
+                                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${group.receptionInfo.badgeClass}`}>
+                                        {group.receptionInfo.label}
+                                      </span>
+                                    </div>
+                                    <div className="text-xs text-slate-700 leading-snug">
+                                      {group.notes || 'Sin observaciones adicionales registradas.'}
+                                    </div>
+                                    {group.receptionInfo.receivedBy && (
+                                      <div className="text-[11px] text-emerald-700 font-medium">
+                                        Recibió en obra: {group.receptionInfo.receivedBy}
+                                        {group.receptionInfo.receivedAt
+                                          ? ` (${new Date(group.receptionInfo.receivedAt).toLocaleDateString('es-AR')})`
+                                          : ''}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Tabla Completa de Ítems Enviados / Movidos */}
+                                <div className="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
+                                  <div className="px-4 py-2.5 bg-slate-100/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                                    <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                                      <Package size={14} className="text-ecar-blue" />
+                                      Detalle Completo de Ítems ({group.enrichedItems.length})
+                                    </h4>
+
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => exportSingleMovementGroupExcel(group)}
+                                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition-colors flex items-center gap-1"
+                                      >
+                                        <Download size={12} /> Excel de este envío
+                                      </button>
+                                      {group.movement_type === 'out' && (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              exportManualDispatchPdf({
+                                                project_name: group.fullProject?.name || 'Obra no especificada',
+                                                dispatched_by: group.created_by || 'Usuario ECAR',
+                                                delivered_to: group.recipientName || undefined,
+                                                notes: group.notes,
+                                                items: group.enrichedItems.map((i: any) => ({
+                                                  description: i.measure ? `${i.name} (${i.measure})` : i.name,
+                                                  quantity: i.quantity,
+                                                  unit: i.unit || 'UN',
+                                                })),
+                                              })
+                                            }
+                                            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 transition-colors flex items-center gap-1"
+                                          >
+                                            <FileDown size={12} /> Remito PDF (A4)
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              printTicket55mmRemito({
+                                                remitoNumber: group.remitoNumber,
+                                                date: new Date(group.created_at),
+                                                origin: group.depositsLabel || 'Pañol Central ECAR',
+                                                destination: group.fullProject?.name || 'Obra / Uso General',
+                                                driverOrReceiver: group.recipientName || group.created_by || 'Operario ECAR',
+                                                dispatchedBy: group.created_by || 'Pañol Central',
+                                                notes: group.notes || '',
+                                                items: group.enrichedItems.map((i: any) => ({
+                                                  code: i.barcode || '',
+                                                  description: i.measure ? `${i.name} (${i.measure})` : i.name,
+                                                  quantity: i.quantity,
+                                                  unit: i.unit || 'un',
+                                                })),
+                                              })
+                                            }
+                                            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-slate-700 hover:bg-slate-100 border border-slate-300 transition-colors flex items-center gap-1"
+                                          >
+                                            <Printer size={12} /> Ticket 58mm
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="overflow-x-auto">
+                                    <table className="w-full text-xs text-left border-collapse tabular-nums">
+                                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-[10px] uppercase tracking-wider">
+                                        <tr>
+                                          <th className="px-3.5 py-2 font-bold">Código / SKU</th>
+                                          <th className="px-3.5 py-2 font-bold">Material / Descripción</th>
+                                          <th className="px-3.5 py-2 font-bold">Medida</th>
+                                          <th className="px-3.5 py-2 font-bold">Categoría</th>
+                                          <th className="px-3.5 py-2 font-bold">Depósito · Ubicación</th>
+                                          <th className="px-3.5 py-2 font-bold text-center">
+                                            {group.movement_type === 'in'
+                                              ? 'Cant. Ingresada'
+                                              : group.movement_type === 'out'
+                                              ? 'Cant. Enviada'
+                                              : 'Cantidad'}
+                                          </th>
+                                          <th className="px-3.5 py-2 font-bold text-center">Stock Actual Pañol</th>
+                                          {showPrices && <th className="px-3.5 py-2 font-bold text-right">Costo Unit.</th>}
+                                          {showPrices && <th className="px-3.5 py-2 font-bold text-right">Subtotal</th>}
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-slate-100">
+                                        {group.enrichedItems.map((it: any) => {
+                                          const lowNow =
+                                            it.currentStock !== null &&
+                                            (it.currentStock <= 0 || (it.minStock > 0 && it.currentStock <= it.minStock));
+                                          return (
+                                            <tr key={it.movementId} className="hover:bg-slate-50/80">
+                                              <td className="px-3.5 py-2.5 font-mono font-semibold text-slate-700 whitespace-nowrap">
+                                                {it.code}
+                                              </td>
+                                              <td className="px-3.5 py-2.5 font-semibold text-slate-900">
+                                                <div className="flex items-center gap-1.5">
+                                                  <span>{it.name}</span>
+                                                  {it.isTool && (
+                                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                                      Herramienta
+                                                    </span>
+                                                  )}
+                                                </div>
+                                              </td>
+                                              <td className="px-3.5 py-2.5 text-slate-600">{it.measure || '—'}</td>
+                                              <td className="px-3.5 py-2.5 text-slate-600 capitalize">{it.category}</td>
+                                              <td className="px-3.5 py-2.5 text-slate-600 whitespace-nowrap">
+                                                <span className="font-semibold text-slate-700">{it.deposit}</span>
+                                                {it.shelfLocation && it.shelfLocation !== '—' && (
+                                                  <span className="ml-1.5 font-mono text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-ecar-blue border border-blue-200">
+                                                    {it.shelfLocation}
+                                                  </span>
+                                                )}
+                                              </td>
+                                              <td className="px-3.5 py-2.5 text-center font-mono font-bold text-slate-900 whitespace-nowrap">
+                                                <span
+                                                  className={`px-2 py-0.5 rounded-md ${
+                                                    group.movement_type === 'out'
+                                                      ? 'bg-red-50 text-red-700 border border-red-200'
+                                                      : group.movement_type === 'in'
+                                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                                      : 'bg-slate-100 text-slate-800'
+                                                  }`}
+                                                >
+                                                  {it.quantity} {it.unit}
+                                                </span>
+                                              </td>
+                                              <td className="px-3.5 py-2.5 text-center font-mono whitespace-nowrap">
+                                                {it.currentStock !== null ? (
+                                                  <span className={lowNow ? 'font-bold text-red-600' : 'text-slate-700'}>
+                                                    {it.currentStock} {it.unit}
+                                                  </span>
+                                                ) : (
+                                                  '—'
+                                                )}
+                                              </td>
+                                              {showPrices && (
+                                                <td className="px-3.5 py-2.5 text-right font-mono text-slate-600 whitespace-nowrap">
+                                                  {it.unitCost > 0 ? fmt(it.unitCost) : '—'}
+                                                </td>
+                                              )}
+                                              {showPrices && (
+                                                <td className="px-3.5 py-2.5 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
+                                                  {it.subtotal > 0 ? fmt(it.subtotal) : '—'}
+                                                </td>
+                                              )}
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                      <tfoot className="bg-slate-50 border-t border-slate-200 text-xs font-bold text-slate-800">
+                                        <tr>
+                                          <td colSpan={5} className="px-3.5 py-2.5 text-right text-slate-500 uppercase text-[10px] tracking-wider">
+                                            Totales del Movimiento ({group.enrichedItems.length} {group.enrichedItems.length === 1 ? 'ítem' : 'ítems'}):
+                                          </td>
+                                          <td className="px-3.5 py-2.5 text-center font-mono text-slate-900">
+                                            {group.totalUnits} u.
+                                          </td>
+                                          <td className="px-3.5 py-2.5"></td>
+                                          {showPrices && (
+                                            <td className="px-3.5 py-2.5 text-right text-slate-500 text-[10px] uppercase">
+                                              Valor Total:
+                                            </td>
+                                          )}
+                                          {showPrices && (
+                                            <td className="px-3.5 py-2.5 text-right font-mono text-emerald-700">
+                                              {group.totalValue > 0 ? fmt(group.totalValue) : '$0'}
+                                            </td>
+                                          )}
+                                        </tr>
+                                      </tfoot>
+                                    </table>
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <ClinicalPagination
+            currentPage={movementsPage}
+            totalItems={totalMovementsCount}
+            pageSize={INVENTORY_PAGE_SIZE}
+            onPageChange={(p) => {
+              setMovementsPage(p);
+              setExpandedMovements({});
+            }}
+            itemLabel="movimientos de Kardex"
+            isFetching={isFetchingMovements}
+          />
         </div>
       )}
 
