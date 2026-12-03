@@ -26,7 +26,8 @@ import type {
   PurchaseInvoiceItem, InventoryItemPriceHistory,
   SupplierPayment,
   ObraSector, ObraControlTarea,
-  ObraActividadCatalogo, ObraCuadrilla, SeguridadInformeSemanal
+  ObraActividadCatalogo, ObraCuadrilla, SeguridadInformeSemanal,
+  WeeklyOrderNote, WeeklyOrderNoteItem, WeeklyOrderNoteQuote
 } from '../lib/types';
 
 // ========== PROJECTS ==========
@@ -5456,6 +5457,454 @@ export function useDeleteSeguridadInformeSemanal() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['seguridad_informes_semanales'] });
+    },
+  });
+}
+
+// ========== NOTAS DE PEDIDO SEMANALES (LOGÍSTICA -> COMPRAS) ==========
+async function generateNextOrderNoteCode(originType: 'nota_semanal' | 'pedido_obra'): Promise<string> {
+  const year = new Date().getFullYear();
+  const prefix = originType === 'pedido_obra' ? `POB-${year}-` : `NP-${year}-`;
+  const { data } = await supabase
+    .from('weekly_order_notes')
+    .select('code')
+    .ilike('code', `${prefix}%`)
+    .order('code', { ascending: false })
+    .limit(1);
+
+  let nextNum = 1;
+  const lastCode = data?.[0]?.code;
+  if (lastCode) {
+    const tail = parseInt(lastCode.slice(prefix.length), 10);
+    if (!isNaN(tail)) nextNum = tail + 1;
+  }
+  return `${prefix}${String(nextNum).padStart(3, '0')}`;
+}
+
+export function useWeeklyOrderNotes() {
+  return useQuery({
+    queryKey: ['weekly_order_notes'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('weekly_order_notes')
+        .select(
+          '*, project:projects(id, name), items:weekly_order_note_items(*, quotes:weekly_order_note_quotes(*))'
+        )
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      const notes = (data || []) as WeeklyOrderNote[];
+      notes.forEach(n => {
+        if (Array.isArray(n.items)) {
+          n.items.sort((a, b) => (a.line_number || 0) - (b.line_number || 0));
+        }
+      });
+      return notes;
+    },
+  });
+}
+
+export function useCreateWeeklyOrderNote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: {
+      note: Partial<WeeklyOrderNote>;
+      items: Partial<WeeklyOrderNoteItem>[];
+    }) => {
+      const origin = payload.note.origin_type || 'nota_semanal';
+      const code = payload.note.code || (await generateNextOrderNoteCode(origin));
+      const { data: created, error } = await supabase
+        .from('weekly_order_notes')
+        .insert({
+          ...payload.note,
+          code,
+          origin_type: origin,
+          tenant_id: ECAR_TENANT_ID,
+        })
+        .select()
+        .single();
+      if (error) throw error;
+
+      const validItems = (payload.items || []).filter(i => (i.description || '').trim() !== '');
+      if (validItems.length > 0) {
+        const rows = validItems.map((it, idx) => ({
+          note_id: created.id,
+          line_number: idx + 1,
+          inventory_item_id: it.inventory_item_id || null,
+          description: it.description!.trim(),
+          measure: it.measure || null,
+          item_type: it.item_type || 'insumo',
+          requested_qty: Number(it.requested_qty) || 1,
+          unit: it.unit || 'u',
+          requested_unit_price: Number(it.requested_unit_price) || 0,
+          priority: it.priority || 'normal',
+          reason: it.reason || null,
+          logistics_notes: it.logistics_notes || null,
+          decision: 'pendiente',
+          approved_qty: Number(it.requested_qty) || 1,
+          approved_unit_price: Number(it.requested_unit_price) || 0,
+          has_changes: false,
+        }));
+        const { error: itemsErr } = await supabase.from('weekly_order_note_items').insert(rows);
+        if (itemsErr) throw itemsErr;
+      }
+
+      return created as WeeklyOrderNote;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['weekly_order_notes'] });
+    },
+  });
+}
+
+export function useSaveWeeklyOrderNoteDraft() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: {
+      noteId: string;
+      header: Partial<WeeklyOrderNote>;
+      items: Array<Partial<WeeklyOrderNoteItem> & { id?: string }>;
+      deletedItemIds?: string[];
+    }) => {
+      const { error: hdrErr } = await supabase
+        .from('weekly_order_notes')
+        .update({
+          ...payload.header,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', payload.noteId);
+      if (hdrErr) throw hdrErr;
+
+      if (payload.deletedItemIds && payload.deletedItemIds.length > 0) {
+        const { error: delErr } = await supabase
+          .from('weekly_order_note_items')
+          .delete()
+          .in('id', payload.deletedItemIds);
+        if (delErr) throw delErr;
+      }
+
+      const validItems = payload.items.filter(i => (i.description || '').trim() !== '');
+      for (let idx = 0; idx < validItems.length; idx++) {
+        const it = validItems[idx];
+        const qty = Number(it.requested_qty) || 1;
+        const price = Number(it.requested_unit_price) || 0;
+        const rowData = {
+          note_id: payload.noteId,
+          line_number: idx + 1,
+          inventory_item_id: it.inventory_item_id || null,
+          description: it.description!.trim(),
+          measure: it.measure || null,
+          item_type: it.item_type || 'insumo',
+          requested_qty: qty,
+          unit: it.unit || 'u',
+          requested_unit_price: price,
+          priority: it.priority || 'normal',
+          reason: it.reason || null,
+          logistics_notes: it.logistics_notes || null,
+          approved_qty: qty,
+          approved_unit_price: price,
+          updated_at: new Date().toISOString(),
+        };
+
+        if (it.id && !it.id.startsWith('temp-')) {
+          const { error: updErr } = await supabase
+            .from('weekly_order_note_items')
+            .update(rowData)
+            .eq('id', it.id);
+          if (updErr) throw updErr;
+        } else {
+          const { error: insErr } = await supabase
+            .from('weekly_order_note_items')
+            .insert({ ...rowData, decision: 'pendiente', has_changes: false });
+          if (insErr) throw insErr;
+        }
+      }
+      return true;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['weekly_order_notes'] });
+    },
+  });
+}
+
+export function useSendWeeklyOrderNote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (noteId: string) => {
+      const now = new Date().toISOString();
+      const { error } = await supabase
+        .from('weekly_order_notes')
+        .update({ status: 'por_revisar', sent_at: now, updated_at: now })
+        .eq('id', noteId);
+      if (error) throw error;
+      return true;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['weekly_order_notes'] });
+    },
+  });
+}
+
+export function useDeleteWeeklyOrderNote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (noteId: string) => {
+      const { error } = await supabase.from('weekly_order_notes').delete().eq('id', noteId);
+      if (error) throw error;
+      return true;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['weekly_order_notes'] });
+    },
+  });
+}
+
+export function useUploadOrderNoteQuote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (params: {
+      noteId: string;
+      itemId: string;
+      file: File;
+      supplierName?: string;
+      quotedAmount?: number | null;
+      uploadedBy?: string;
+    }) => {
+      const safeName = params.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const storagePath = `${params.noteId}/${params.itemId}/${Date.now()}_${safeName}`;
+      const { error: upErr } = await supabase.storage
+        .from('order-note-quotes')
+        .upload(storagePath, params.file, { upsert: false });
+      if (upErr) throw upErr;
+
+      const { data: pub } = supabase.storage.from('order-note-quotes').getPublicUrl(storagePath);
+
+      const { data, error } = await supabase
+        .from('weekly_order_note_quotes')
+        .insert({
+          note_id: params.noteId,
+          item_id: params.itemId,
+          file_name: params.file.name,
+          file_url: pub.publicUrl,
+          storage_path: storagePath,
+          mime_type: params.file.type || null,
+          file_size: params.file.size || null,
+          supplier_name: params.supplierName?.trim() || null,
+          quoted_amount: params.quotedAmount ?? null,
+          uploaded_by: params.uploadedBy || null,
+        })
+        .select()
+        .single();
+      if (error) throw error;
+      return data as WeeklyOrderNoteQuote;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['weekly_order_notes'] });
+    },
+  });
+}
+
+export function useDeleteOrderNoteQuote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (quote: { id: string; storage_path: string }) => {
+      if (quote.storage_path) {
+        await supabase.storage.from('order-note-quotes').remove([quote.storage_path]);
+      }
+      const { error } = await supabase.from('weekly_order_note_quotes').delete().eq('id', quote.id);
+      if (error) throw error;
+      return true;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['weekly_order_notes'] });
+    },
+  });
+}
+
+export function useDecideOrderNoteItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (params: {
+      noteId: string;
+      noteCurrentStatus: string;
+      itemId: string;
+      requestedQty: number;
+      requestedUnitPrice: number;
+      decision: 'aprobado' | 'rechazado' | 'pendiente';
+      approvedQty: number;
+      approvedUnitPrice: number;
+      purchaseNotes: string;
+      decidedBy: string;
+    }) => {
+      const now = new Date().toISOString();
+      const hasChanges =
+        params.decision === 'aprobado' &&
+        (Math.abs(params.approvedQty - params.requestedQty) > 0.0001 ||
+          Math.abs(params.approvedUnitPrice - params.requestedUnitPrice) > 0.0001);
+
+      const { error } = await supabase
+        .from('weekly_order_note_items')
+        .update({
+          decision: params.decision,
+          approved_qty: params.decision === 'rechazado' ? 0 : params.approvedQty,
+          approved_unit_price: params.decision === 'rechazado' ? 0 : params.approvedUnitPrice,
+          has_changes: hasChanges,
+          purchase_notes: params.purchaseNotes.trim() || null,
+          decided_by: params.decidedBy,
+          decided_at: now,
+          updated_at: now,
+        })
+        .eq('id', params.itemId);
+      if (error) throw error;
+
+      if (params.noteCurrentStatus === 'por_revisar') {
+        await supabase
+          .from('weekly_order_notes')
+          .update({
+            status: 'en_revision',
+            reviewed_by: params.decidedBy,
+            reviewed_at: now,
+            updated_at: now,
+          })
+          .eq('id', params.noteId);
+      }
+      return true;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['weekly_order_notes'] });
+    },
+  });
+}
+
+export function useApproveAllPendingNoteItems() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (params: {
+      noteId: string;
+      noteCurrentStatus: string;
+      pendingItems: WeeklyOrderNoteItem[];
+      decidedBy: string;
+    }) => {
+      const now = new Date().toISOString();
+      for (const it of params.pendingItems) {
+        const qty = it.approved_qty ?? it.requested_qty;
+        const price = it.approved_unit_price ?? it.requested_unit_price;
+        const hasChanges =
+          Math.abs(qty - it.requested_qty) > 0.0001 ||
+          Math.abs(price - it.requested_unit_price) > 0.0001;
+        const { error } = await supabase
+          .from('weekly_order_note_items')
+          .update({
+            decision: 'aprobado',
+            approved_qty: qty,
+            approved_unit_price: price,
+            has_changes: hasChanges,
+            decided_by: params.decidedBy,
+            decided_at: now,
+            updated_at: now,
+          })
+          .eq('id', it.id);
+        if (error) throw error;
+      }
+
+      if (params.noteCurrentStatus === 'por_revisar') {
+        await supabase
+          .from('weekly_order_notes')
+          .update({
+            status: 'en_revision',
+            reviewed_by: params.decidedBy,
+            reviewed_at: now,
+            updated_at: now,
+          })
+          .eq('id', params.noteId);
+      }
+      return true;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['weekly_order_notes'] });
+    },
+  });
+}
+
+export function useFinalizeOrderNoteReview() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (params: {
+      note: WeeklyOrderNote;
+      reviewedBy: string;
+    }) => {
+      const items = params.note.items || [];
+      const approvedItems = items.filter(i => i.decision === 'aprobado');
+      const rejectedItems = items.filter(i => i.decision === 'rechazado');
+      const now = new Date().toISOString();
+
+      let finalStatus: WeeklyOrderNote['status'] = 'aprobada';
+      if (approvedItems.length === 0) {
+        finalStatus = 'devuelta';
+      } else if (rejectedItems.length > 0) {
+        finalStatus = 'parcial';
+      }
+
+      let generatedPoId = params.note.generated_po_id || null;
+
+      if (approvedItems.length > 0 && !generatedPoId) {
+        const poTotal = approvedItems.reduce(
+          (sum, it) =>
+            sum +
+            (Number(it.approved_qty ?? it.requested_qty) || 0) *
+              (Number(it.approved_unit_price ?? it.requested_unit_price) || 0),
+          0
+        );
+        const poItems = approvedItems.map(it => {
+          const q = Number(it.approved_qty ?? it.requested_qty) || 0;
+          const p = Number(it.approved_unit_price ?? it.requested_unit_price) || 0;
+          return {
+            description: it.measure ? `${it.description} (${it.measure})` : it.description,
+            quantity: q,
+            unit: it.unit || 'u',
+            unit_price: p,
+            subtotal: q * p,
+          };
+        });
+        const { data: poData, error: poErr } = await supabase
+          .from('purchase_orders')
+          .insert({
+            tenant_id: ECAR_TENANT_ID,
+            request_id: params.note.source_request_id || null,
+            project_id: params.note.project_id || null,
+            supplier_name: 'A Definir',
+            po_number: `OC-${params.note.code}`,
+            order_type: 'compra',
+            status: 'borrador',
+            approval_status: 'no_requerida',
+            total_amount: poTotal,
+            urgency: approvedItems.some(i => i.priority === 'urgente'),
+            notes: `Generada automáticamente desde ${params.note.code} (${params.note.sector_label}). Solicitante: ${params.note.requester_name}.`,
+            items: poItems,
+          })
+          .select('id')
+          .single();
+        if (poErr) throw poErr;
+        generatedPoId = poData.id;
+      }
+
+      const { error } = await supabase
+        .from('weekly_order_notes')
+        .update({
+          status: finalStatus,
+          reviewed_by: params.reviewedBy,
+          reviewed_at: now,
+          closed_at: now,
+          generated_po_id: generatedPoId,
+          updated_at: now,
+        })
+        .eq('id', params.note.id);
+      if (error) throw error;
+
+      return { finalStatus, generatedPoId };
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['weekly_order_notes'] });
+      qc.invalidateQueries({ queryKey: ['purchase_orders'] });
     },
   });
 }

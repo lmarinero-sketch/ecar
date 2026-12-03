@@ -10,6 +10,7 @@ import {
   usePurchaseRequests, useCreatePurchaseRequest, useUpdatePurchaseRequest, useProjects,
   useInventoryItems,
   useDispatchPurchaseRequest, useReceivePurchaseRequest, useCreatePurchaseOrder,
+  useCreateWeeklyOrderNote,
   useEmployees, useAllFuelVehicles, useCreateLogisticsDelivery
 } from '../hooks/useData';
 import { useAuth } from '../contexts/AuthContext';
@@ -54,6 +55,7 @@ export const PurchaseRequestsModule: React.FC<{ initialProjectId?: string }> = (
   const createRequest = useCreatePurchaseRequest();
   const updateRequest = useUpdatePurchaseRequest();
   const createPO = useCreatePurchaseOrder();
+  const createOrderNote = useCreateWeeklyOrderNote();
 
   const userName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || '';
 
@@ -373,27 +375,49 @@ export const PurchaseRequestsModule: React.FC<{ initialProjectId?: string }> = (
   const submitDeriveToPurchases = async () => {
     if (!deriveModalReq) return;
 
+    const validItems = deriveItems.filter(it => it.description.trim() !== '' && Number(it.quantity) > 0);
+    if (validItems.length === 0) {
+      useModalStore.getState().showAlert('Atención', 'Agregá al menos un ítem faltante para derivar a Compras.');
+      return;
+    }
+
     try {
-      await createPO.mutateAsync({
-        request_id: deriveModalReq.id,
-        project_id: deriveModalReq.project_id,
-        supplier_name: 'A Definir',
-        po_number: `PO-${deriveModalReq.id.slice(0, 5).toUpperCase()}`,
-        order_type: 'compra',
-        status: 'borrador',
-        approval_status: 'no_requerida',
-        total_amount: 0,
-        urgency: deriveModalReq.urgency === 'urgent',
-        urgency_reason: deriveModalReq.urgency_reason || null,
-        items: deriveItems.filter(it => it.description.trim() !== ''),
-      } as any);
+      const now = new Date().toISOString();
+      await createOrderNote.mutateAsync({
+        note: {
+          origin_type: 'pedido_obra',
+          source_request_id: deriveModalReq.id,
+          project_id: deriveModalReq.project_id,
+          sector_label: (deriveModalReq.project?.name || 'PEDIDO DE OBRA').toUpperCase(),
+          order_date: now.slice(0, 10),
+          requester_name: deriveModalReq.requested_by || userName || 'Logística',
+          destination: deriveModalReq.delivery_location || deriveModalReq.project?.name || 'Obra',
+          status: 'por_revisar',
+          notes: deriveModalReq.notes || null,
+          sent_at: now,
+          created_by: userName || 'Logística',
+        },
+        items: validItems.map(it => ({
+          description: it.description.trim(),
+          item_type: 'material',
+          requested_qty: Number(it.quantity) || 1,
+          unit: it.unit || 'u',
+          requested_unit_price: Number(it.unit_price) || 0,
+          priority: deriveModalReq.urgency === 'urgent' ? 'urgente' : 'normal',
+          reason: 'Faltante Pedido de Obra',
+          logistics_notes: deriveModalReq.urgency_reason || null,
+        })),
+      });
 
       await updateRequest.mutateAsync({
         id: deriveModalReq.id,
         status: 'consolidated',
       } as any);
 
-      useModalStore.getState().showAlert('Éxito', 'Faltantes derivados a Compras exitosamente. Podrán verse en el módulo de Órdenes de Compra.');
+      useModalStore.getState().showAlert(
+        'Éxito',
+        'Faltantes derivados a Compras exitosamente. Podrán revisarse ítem por ítem en Ger. Compras → Pedidos.'
+      );
       setDeriveModalReq(null);
     } catch (e: any) {
       useModalStore.getState().showAlert('Error', `Error al derivar: ${e.message}`);

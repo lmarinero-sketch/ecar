@@ -67,7 +67,7 @@ const formatShelfPosition = (shelfCode?: string, position?: string | null) => {
 const parseShelfPosition = (shelfPos?: string | null): { level: string; bin: string } => {
   if (!shelfPos) return { level: '1', bin: '1' };
   const clean = shelfPos.trim().toUpperCase();
-  
+
   // Format 1: "C-2-12", "C-1-10", "EST-01-2-12", "A-1-1"
   const parts = clean.split('-');
   if (parts.length >= 3) {
@@ -289,33 +289,30 @@ const ItemMovementsAccordion: React.FC<ItemMovementsAccordionProps> = ({
               <button
                 type="button"
                 onClick={() => setQuickType('in')}
-                className={`py-1.5 text-xs font-bold rounded-md flex items-center justify-center gap-1 transition-all ${
-                  quickType === 'in'
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                className={`py-1.5 text-xs font-bold rounded-md flex items-center justify-center gap-1 transition-all ${quickType === 'in'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+                  }`}
               >
                 <ArrowDownToLine size={13} /> + Ingreso
               </button>
               <button
                 type="button"
                 onClick={() => setQuickType('out')}
-                className={`py-1.5 text-xs font-bold rounded-md flex items-center justify-center gap-1 transition-all ${
-                  quickType === 'out'
-                    ? 'bg-red-600 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                className={`py-1.5 text-xs font-bold rounded-md flex items-center justify-center gap-1 transition-all ${quickType === 'out'
+                  ? 'bg-red-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+                  }`}
               >
                 <ArrowUpRight size={13} /> - Egreso
               </button>
               <button
                 type="button"
                 onClick={() => setQuickType('transfer')}
-                className={`py-1.5 text-xs font-bold rounded-md flex items-center justify-center gap-1 transition-all ${
-                  quickType === 'transfer'
-                    ? 'bg-ecar-blue text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                className={`py-1.5 text-xs font-bold rounded-md flex items-center justify-center gap-1 transition-all ${quickType === 'transfer'
+                  ? 'bg-ecar-blue text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+                  }`}
               >
                 <Repeat size={13} /> ⇄ Mover
               </button>
@@ -523,11 +520,10 @@ const ItemMovementsAccordion: React.FC<ItemMovementsAccordionProps> = ({
                 <button
                   type="submit"
                   disabled={createMovement.isPending}
-                  className={`w-full py-2 px-3 text-xs font-bold text-white rounded-lg shadow-sm flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 ${
-                    quickType === 'in'
-                      ? 'bg-emerald-600 hover:bg-emerald-700'
-                      : 'bg-red-600 hover:bg-red-700'
-                  }`}
+                  className={`w-full py-2 px-3 text-xs font-bold text-white rounded-lg shadow-sm flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 ${quickType === 'in'
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-red-600 hover:bg-red-700'
+                    }`}
                 >
                   <Zap size={14} />
                   {createMovement.isPending ? 'Procesando...' : `Confirmar ${quickType === 'in' ? 'Ingreso' : 'Egreso'}`}
@@ -575,13 +571,12 @@ const ItemMovementsAccordion: React.FC<ItemMovementsAccordionProps> = ({
                     const isTransfer = (m.notes || '').toLowerCase().includes('transferencia');
 
                     return (
-                      <tr 
-                        key={m.id} 
-                        className={`transition-colors ${
-                          isAnnulled 
-                            ? 'opacity-40 bg-slate-100/70 select-none' 
-                            : 'hover:bg-slate-50/80'
-                        }`}
+                      <tr
+                        key={m.id}
+                        className={`transition-colors ${isAnnulled
+                          ? 'opacity-40 bg-slate-100/70 select-none'
+                          : 'hover:bg-slate-50/80'
+                          }`}
                       >
                         <td className="py-2 px-3 text-slate-500 font-mono text-[11px]">
                           {m.created_at ? new Date(m.created_at).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '-'}
@@ -592,26 +587,23 @@ const ItemMovementsAccordion: React.FC<ItemMovementsAccordionProps> = ({
                               🚫 MOVIMIENTO ANULADO
                             </span>
                           ) : isTransfer ? (
-                            <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                              isIngreso 
-                                ? 'bg-indigo-100 text-indigo-700 border border-indigo-200' 
-                                : 'bg-blue-100 text-blue-700 border border-blue-200'
-                            }`}>
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${isIngreso
+                              ? 'bg-indigo-100 text-indigo-700 border border-indigo-200'
+                              : 'bg-blue-100 text-blue-700 border border-blue-200'
+                              }`}>
                               <Repeat size={10} /> {isIngreso ? '📥 Transf. Entrada' : '📤 Transf. Salida'}
                             </span>
                           ) : (
-                            <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                              isAjuste ? 'bg-amber-100 text-amber-700 border border-amber-200' :
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${isAjuste ? 'bg-amber-100 text-amber-700 border border-amber-200' :
                               isIngreso ? 'bg-emerald-100 text-emerald-700 border border-emerald-200' :
-                              'bg-red-100 text-red-700 border border-red-200'
-                            }`}>
+                                'bg-red-100 text-red-700 border border-red-200'
+                              }`}>
                               {isAjuste ? '🔧 Ajuste' : isIngreso ? '📥 Ingreso' : '📤 Egreso'}
                             </span>
                           )}
                         </td>
-                        <td className={`py-2 px-3 text-right font-mono font-bold ${
-                          isAnnulled ? 'line-through text-slate-400' : isIngreso ? 'text-emerald-600' : isAjuste ? 'text-amber-600' : 'text-red-600'
-                        }`}>
+                        <td className={`py-2 px-3 text-right font-mono font-bold ${isAnnulled ? 'line-through text-slate-400' : isIngreso ? 'text-emerald-600' : isAjuste ? 'text-amber-600' : 'text-red-600'
+                          }`}>
                           {isIngreso ? `+${m.quantity}` : isAjuste ? m.quantity : `-${m.quantity}`} {item.unit}
                         </td>
                         <td className={`py-2 px-3 text-slate-700 text-[11px] truncate max-w-[140px] ${isAnnulled ? 'line-through text-slate-400' : ''}`}>
@@ -741,11 +733,10 @@ const ReturnToolModal: React.FC<{
               <button
                 type="button"
                 onClick={() => setReturnType('normal')}
-                className={`p-3.5 rounded-xl border-2 text-left transition-all flex flex-col justify-between ${
-                  returnType === 'normal'
-                    ? 'border-emerald-500 bg-emerald-50/80 text-emerald-900 shadow-sm ring-2 ring-emerald-400/30'
-                    : 'border-gray-200 bg-white hover:bg-gray-50 text-gray-600'
-                }`}
+                className={`p-3.5 rounded-xl border-2 text-left transition-all flex flex-col justify-between ${returnType === 'normal'
+                  ? 'border-emerald-500 bg-emerald-50/80 text-emerald-900 shadow-sm ring-2 ring-emerald-400/30'
+                  : 'border-gray-200 bg-white hover:bg-gray-50 text-gray-600'
+                  }`}
               >
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-lg">🟢</span>
@@ -760,11 +751,10 @@ const ReturnToolModal: React.FC<{
               <button
                 type="button"
                 onClick={() => setReturnType('damaged')}
-                className={`p-3.5 rounded-xl border-2 text-left transition-all flex flex-col justify-between ${
-                  returnType === 'damaged'
-                    ? 'border-red-500 bg-red-50/80 text-red-900 shadow-sm ring-2 ring-red-400/30'
-                    : 'border-gray-200 bg-white hover:bg-gray-50 text-gray-600'
-                }`}
+                className={`p-3.5 rounded-xl border-2 text-left transition-all flex flex-col justify-between ${returnType === 'damaged'
+                  ? 'border-red-500 bg-red-50/80 text-red-900 shadow-sm ring-2 ring-red-400/30'
+                  : 'border-gray-200 bg-white hover:bg-gray-50 text-gray-600'
+                  }`}
               >
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-lg">🔴</span>
@@ -802,9 +792,8 @@ const ReturnToolModal: React.FC<{
             <button
               type="submit"
               disabled={submitting}
-              className={`text-xs font-bold px-5 py-2.5 rounded-xl text-white shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 disabled:opacity-50 ${
-                returnType === 'damaged' ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'
-              }`}
+              className={`text-xs font-bold px-5 py-2.5 rounded-xl text-white shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 disabled:opacity-50 ${returnType === 'damaged' ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
             >
               {submitting ? 'Guardando...' : returnType === 'damaged' ? '🔴 Registrar Devolución con Novedad' : '🟢 Registrar Devolución Normal'}
             </button>
@@ -928,7 +917,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
       useModalStore.getState().showAlert('Error al Crear Categoría', err?.message || 'No se pudo crear la categoría.');
     }
   };
-  
+
   // Item Form state with Location/Bin coding [Letra]-[Estante]-[Bin]
   const [newItem, setNewItem] = useState({
     name: '',
@@ -946,7 +935,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
     measure: '',
     tool_status: 'operativa' as 'operativa' | 'mantenimiento' | 'no_funciona'
   });
-  
+
   const [shelfLevel, setShelfLevel] = useState('1');
   const [shelfBin, setShelfBin] = useState('1');
 
@@ -980,18 +969,18 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
 
   const hasAnyMovementFilter = Boolean(
     movementFilterProject ||
-      movementFilterType ||
-      movementSearch.trim() ||
-      movColDateFrom ||
-      movColDateTo ||
-      movColItemText.trim() ||
-      movColMinQty ||
-      movColMaxQty ||
-      movColRecipient.trim() ||
-      movColCreatedBy.trim() ||
-      movColNotes.trim() ||
-      movSortBy !== 'created_at' ||
-      movSortDir !== 'desc'
+    movementFilterType ||
+    movementSearch.trim() ||
+    movColDateFrom ||
+    movColDateTo ||
+    movColItemText.trim() ||
+    movColMinQty ||
+    movColMaxQty ||
+    movColRecipient.trim() ||
+    movColCreatedBy.trim() ||
+    movColNotes.trim() ||
+    movSortBy !== 'created_at' ||
+    movSortDir !== 'desc'
   );
 
   const clearAllMovementFilters = () => {
@@ -1191,8 +1180,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
           const prTime = pr.dispatched_at
             ? new Date(pr.dispatched_at).getTime()
             : pr.created_at
-            ? new Date(pr.created_at).getTime()
-            : 0;
+              ? new Date(pr.created_at).getTime()
+              : 0;
           return prTime > 0 && Math.abs(prTime - ts) <= 4 * 60 * 1000;
         });
 
@@ -1213,8 +1202,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
 
         const matchedEmployee = recipientName
           ? (employees || []).find(
-              e => e.full_name.trim().toLowerCase() === recipientName.trim().toLowerCase()
-            )
+            e => e.full_name.trim().toLowerCase() === recipientName.trim().toLowerCase()
+          )
           : null;
 
         const remitoNumber =
@@ -1266,10 +1255,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
             group.movement_type === 'out'
               ? 'Despachado de Pañol'
               : group.movement_type === 'in'
-              ? 'Ingreso Auditado'
-              : group.movement_type === 'return'
-              ? 'Devolución Registrada'
-              : 'Ajuste Registrado',
+                ? 'Ingreso Auditado'
+                : group.movement_type === 'return'
+                  ? 'Devolución Registrada'
+                  : 'Ajuste Registrado',
           badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
         };
 
@@ -1289,8 +1278,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
         }
 
         const vehicleLabel = matchedDelivery?.vehicle
-          ? `${matchedDelivery.vehicle.code ? `${matchedDelivery.vehicle.code} · ` : ''}${matchedDelivery.vehicle.description || ''}${
-              matchedDelivery.vehicle.plate ? ` (${matchedDelivery.vehicle.plate})` : ''
+          ? `${matchedDelivery.vehicle.code ? `${matchedDelivery.vehicle.code} · ` : ''}${matchedDelivery.vehicle.description || ''}${matchedDelivery.vehicle.plate ? ` (${matchedDelivery.vehicle.plate})` : ''
             }`.trim()
           : '';
 
@@ -1322,10 +1310,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
         group.movement_type === 'in'
           ? 'Ingreso Stock'
           : group.movement_type === 'out'
-          ? 'Egreso / Despacho'
-          : group.movement_type === 'return'
-          ? 'Devolución'
-          : 'Ajuste',
+            ? 'Egreso / Despacho'
+            : group.movement_type === 'return'
+              ? 'Devolución'
+              : 'Ajuste',
       'Obra Destino': group.fullProject?.name || 'Sin Obra Asignada',
       'Despachó / Registró': group.created_by || 'Pañol Central',
       'Retiró / Receptor': group.recipientName || '—',
@@ -1367,10 +1355,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
           m.movement_type === 'in'
             ? 'Ingreso Stock'
             : m.movement_type === 'out'
-            ? 'Egreso / Despacho a Obra'
-            : m.movement_type === 'return'
-            ? 'Devolución'
-            : 'Ajuste de Stock';
+              ? 'Egreso / Despacho a Obra'
+              : m.movement_type === 'return'
+                ? 'Devolución'
+                : 'Ajuste de Stock';
 
         const projectName =
           (m.project as any)?.name ||
@@ -1437,7 +1425,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
   const [shelfForm, setShelfForm] = useState({ code: '', name: '', shelf_type: 'rack', rows_count: '4', columns_count: '3', color: '#3B82F6', notes: '', rotation: '0' });
   const [assignShelfItem, setAssignShelfItem] = useState<InventoryItem | null>(null);
   const [shelfAssignForm, setShelfAssignForm] = useState({ shelf_id: '', shelf_position: '' });
-  
+
   const [showDepositModal, setShowDepositModal] = useState(false);
   const [editingDeposit, setEditingDeposit] = useState<InventoryDeposit | null>(null);
   const [depositForm, setDepositForm] = useState({ name: '', location: '' });
@@ -1481,13 +1469,13 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
 
   const hasAnyStockColumnFilter = Boolean(
     stockCodeMode !== 'all' ||
-      stockColMinReal ||
-      stockColMaxReal ||
-      stockColMinCost ||
-      stockColMaxCost ||
-      stockColMinTotal ||
-      stockColMaxTotal ||
-      stockSortBy !== 'default'
+    stockColMinReal ||
+    stockColMaxReal ||
+    stockColMinCost ||
+    stockColMaxCost ||
+    stockColMinTotal ||
+    stockColMaxTotal ||
+    stockSortBy !== 'default'
   );
 
   const clearAllStockFilters = () => {
@@ -1573,7 +1561,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
   const [showDispatchCart, setShowDispatchCart] = useState(false);
   const [selectedToolIds, setSelectedToolIds] = useState<string[]>([]);
   const [dispatchFilterToolsOnly, setDispatchFilterToolsOnly] = useState(false);
-  const [dispatchCartItems, setDispatchCartItems] = useState<{item: InventoryItem, qty: string}[]>(() => {
+  const [dispatchCartItems, setDispatchCartItems] = useState<{ item: InventoryItem, qty: string }[]>(() => {
     try {
       const saved = localStorage.getItem('ecar_dispatch_cart_items');
       return saved ? JSON.parse(saved) : [];
@@ -1778,10 +1766,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
       if (tab === 'tools') {
         return Boolean(
           i.is_tool ||
-            i.category === 'herramienta' ||
-            (i.rubro && i.rubro.toLowerCase().includes('herramienta')) ||
-            (i.name && i.name.toLowerCase().includes('herramienta')) ||
-            /amolador|rotomartillo|taladro|soldadora|morsa|nivel|termometro|manometro|calibre|fresadora|sierra|generador|motobomba|faja|arnes|tenaza|pinza|martillo|pala|pico|disco|corta hierro/i.test(i.name || '')
+          i.category === 'herramienta' ||
+          (i.rubro && i.rubro.toLowerCase().includes('herramienta')) ||
+          (i.name && i.name.toLowerCase().includes('herramienta')) ||
+          /amolador|rotomartillo|taladro|soldadora|morsa|nivel|termometro|manometro|calibre|fresadora|sierra|generador|motobomba|faja|arnes|tenaza|pinza|martillo|pala|pico|disco|corta hierro/i.test(i.name || '')
         );
       }
 
@@ -2176,7 +2164,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
   const handleReserveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reserveForm.itemId || !reserveForm.quantity) return;
-    
+
     const qty = parseFloat(reserveForm.quantity);
     if (isNaN(qty) || qty <= 0) {
       useModalStore.getState().showAlert('Error', 'La cantidad a reservar debe ser mayor a cero.');
@@ -2225,7 +2213,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
       useModalStore.getState().showAlert('Error', 'No hay ítems en el remito.');
       return;
     }
-    
+
     // Check if any quantity is invalid or exceeds stock (block negative stock strictly as requested)
     if (dispatchCartItems.some(i => parseFloat(i.qty) <= 0 || isNaN(parseFloat(i.qty)))) {
       useModalStore.getState().showAlert('Error', 'Asegurate de que todos los ítems tengan una cantidad mayor a 0.');
@@ -2344,7 +2332,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
         ? `Remito emitido y descargado correctamente.\n\n• ${dispatchCartItems.length} materiales despachados a "${pName}".\n• ⚡ ${toolAssignmentsCreated} herramientas asignadas automáticamente como Préstamo Activo a nombre de "${dispatchEmployee}".`
         : `Se registraron ${dispatchCartItems.length} salidas hacia la obra "${pName}" correctamente y se descargó el remito oficial.`;
       useModalStore.getState().showAlert('Despacho Exitoso', alertMsg);
-      
+
       // Reset state
       setShowDispatchCart(false);
       setDispatchCartItems([]);
@@ -2611,18 +2599,16 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-all ${
-                isActive
-                  ? 'bg-ecar-blue text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-all ${isActive
+                ? 'bg-ecar-blue text-white shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
             >
               {t.icon}
               <span>{t.label}</span>
               {typeof t.badge === 'number' && (
-                <span className={`ml-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${
-                  isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-                }`}>
+                <span className={`ml-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                  }`}>
                   {t.badge}
                 </span>
               )}
@@ -2678,11 +2664,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
               <button
                 type="button"
                 onClick={() => setShowAdvancedFilters(v => !v)}
-                className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-center gap-1.5 ${
-                  showAdvancedFilters || activeSecondaryFiltersCount > 0
-                    ? 'bg-blue-50 text-ecar-blue border-blue-200'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
+                className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-center gap-1.5 ${showAdvancedFilters || activeSecondaryFiltersCount > 0
+                  ? 'bg-blue-50 text-ecar-blue border-blue-200'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
               >
                 <SlidersHorizontal size={14} />
                 <span>Filtros</span>
@@ -2701,15 +2686,15 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                   activeSecondaryFiltersCount > 0 ||
                   hasAnyStockColumnFilter ||
                   search) && (
-                  <button
-                    type="button"
-                    onClick={clearAllStockFilters}
-                    className="px-2.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 border border-slate-200 transition-colors flex items-center gap-1"
-                    title="Limpiar todos los filtros y ordenamientos"
-                  >
-                    <RefreshCw size={13} /> Limpiar
-                  </button>
-                )}
+                    <button
+                      type="button"
+                      onClick={clearAllStockFilters}
+                      className="px-2.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 border border-slate-200 transition-colors flex items-center gap-1"
+                      title="Limpiar todos los filtros y ordenamientos"
+                    >
+                      <RefreshCw size={13} /> Limpiar
+                    </button>
+                  )}
 
                 <button
                   onClick={exportStockExcel}
@@ -2828,71 +2813,71 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
               stockColMinTotal ||
               stockColMaxTotal ||
               stockSortBy !== 'default') && (
-              <div className="px-4 py-2 bg-blue-50/50 border-b border-blue-100 flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="font-bold text-slate-500 uppercase tracking-wider mr-1">Filtros activos:</span>
-                {stockSortBy !== 'default' && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                    Orden: {stockSortBy.toUpperCase()} ({stockSortDir === 'asc' ? '↑' : '↓'})
-                    <button type="button" onClick={() => setStockSortBy('default')} className="hover:text-red-600"><X size={11} /></button>
-                  </span>
-                )}
-                {(filterCode.trim() || stockCodeMode !== 'all') && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                    Código: {filterCode || (stockCodeMode === 'with_code' ? 'Con código' : 'Sin código')}
-                    <button type="button" onClick={() => { setFilterCode(''); setStockCodeMode('all'); }} className="hover:text-red-600"><X size={11} /></button>
-                  </span>
-                )}
-                {filterDeposit && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                    Depósito: {filterDeposit}
-                    <button type="button" onClick={() => setFilterDeposit('')} className="hover:text-red-600"><X size={11} /></button>
-                  </span>
-                )}
-                {filterShelf && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                    Estantería: {(shelves || []).find(s => s.id === filterShelf)?.code || filterShelf}
-                    <button type="button" onClick={() => setFilterShelf('')} className="hover:text-red-600"><X size={11} /></button>
-                  </span>
-                )}
-                {filterMeasure.trim() && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                    Medida: {filterMeasure === '__sin_medida__' ? 'Sin medida' : filterMeasure}
-                    <button type="button" onClick={() => setFilterMeasure('')} className="hover:text-red-600"><X size={11} /></button>
-                  </span>
-                )}
-                {filterRubro && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                    Rubro: {filterRubro.toUpperCase()}
-                    <button type="button" onClick={() => setFilterRubro('')} className="hover:text-red-600"><X size={11} /></button>
-                  </span>
-                )}
-                {(stockColMinReal || stockColMaxReal) && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                    Stock Real: {stockColMinReal || '0'}–{stockColMaxReal || '∞'}
-                    <button type="button" onClick={() => { setStockColMinReal(''); setStockColMaxReal(''); }} className="hover:text-red-600"><X size={11} /></button>
-                  </span>
-                )}
-                {(stockColMinCost || stockColMaxCost) && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                    Costo: ${stockColMinCost || '0'}–${stockColMaxCost || '∞'}
-                    <button type="button" onClick={() => { setStockColMinCost(''); setStockColMaxCost(''); }} className="hover:text-red-600"><X size={11} /></button>
-                  </span>
-                )}
-                {(stockColMinTotal || stockColMaxTotal) && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                    Total $: ${stockColMinTotal || '0'}–${stockColMaxTotal || '∞'}
-                    <button type="button" onClick={() => { setStockColMinTotal(''); setStockColMaxTotal(''); }} className="hover:text-red-600"><X size={11} /></button>
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={clearAllStockFilters}
-                  className="ml-auto text-red-600 hover:underline font-bold"
-                >
-                  Limpiar todos
-                </button>
-              </div>
-            )}
+                <div className="px-4 py-2 bg-blue-50/50 border-b border-blue-100 flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="font-bold text-slate-500 uppercase tracking-wider mr-1">Filtros activos:</span>
+                  {stockSortBy !== 'default' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                      Orden: {stockSortBy.toUpperCase()} ({stockSortDir === 'asc' ? '↑' : '↓'})
+                      <button type="button" onClick={() => setStockSortBy('default')} className="hover:text-red-600"><X size={11} /></button>
+                    </span>
+                  )}
+                  {(filterCode.trim() || stockCodeMode !== 'all') && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                      Código: {filterCode || (stockCodeMode === 'with_code' ? 'Con código' : 'Sin código')}
+                      <button type="button" onClick={() => { setFilterCode(''); setStockCodeMode('all'); }} className="hover:text-red-600"><X size={11} /></button>
+                    </span>
+                  )}
+                  {filterDeposit && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                      Depósito: {filterDeposit}
+                      <button type="button" onClick={() => setFilterDeposit('')} className="hover:text-red-600"><X size={11} /></button>
+                    </span>
+                  )}
+                  {filterShelf && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                      Estantería: {(shelves || []).find(s => s.id === filterShelf)?.code || filterShelf}
+                      <button type="button" onClick={() => setFilterShelf('')} className="hover:text-red-600"><X size={11} /></button>
+                    </span>
+                  )}
+                  {filterMeasure.trim() && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                      Medida: {filterMeasure === '__sin_medida__' ? 'Sin medida' : filterMeasure}
+                      <button type="button" onClick={() => setFilterMeasure('')} className="hover:text-red-600"><X size={11} /></button>
+                    </span>
+                  )}
+                  {filterRubro && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                      Rubro: {filterRubro.toUpperCase()}
+                      <button type="button" onClick={() => setFilterRubro('')} className="hover:text-red-600"><X size={11} /></button>
+                    </span>
+                  )}
+                  {(stockColMinReal || stockColMaxReal) && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                      Stock Real: {stockColMinReal || '0'}–{stockColMaxReal || '∞'}
+                      <button type="button" onClick={() => { setStockColMinReal(''); setStockColMaxReal(''); }} className="hover:text-red-600"><X size={11} /></button>
+                    </span>
+                  )}
+                  {(stockColMinCost || stockColMaxCost) && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                      Costo: ${stockColMinCost || '0'}–${stockColMaxCost || '∞'}
+                      <button type="button" onClick={() => { setStockColMinCost(''); setStockColMaxCost(''); }} className="hover:text-red-600"><X size={11} /></button>
+                    </span>
+                  )}
+                  {(stockColMinTotal || stockColMaxTotal) && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                      Total $: ${stockColMinTotal || '0'}–${stockColMaxTotal || '∞'}
+                      <button type="button" onClick={() => { setStockColMinTotal(''); setStockColMaxTotal(''); }} className="hover:text-red-600"><X size={11} /></button>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={clearAllStockFilters}
+                    className="ml-auto text-red-600 hover:underline font-bold"
+                  >
+                    Limpiar todos
+                  </button>
+                </div>
+              )}
 
             {/* Overlay para cerrar popovers de columna al hacer clic afuera */}
             {openStockColFilter && (
@@ -2913,11 +2898,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                       <button
                         type="button"
                         onClick={() => setOpenStockColFilter(openStockColFilter === 'code' ? null : 'code')}
-                        className={`inline-flex items-center gap-1 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
-                          filterCode.trim() || stockCodeMode !== 'all' || stockSortBy === 'code'
-                            ? 'bg-blue-50 text-ecar-blue font-bold'
-                            : 'hover:bg-slate-200/70 hover:text-ecar-blue'
-                        }`}
+                        className={`inline-flex items-center gap-1 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${filterCode.trim() || stockCodeMode !== 'all' || stockSortBy === 'code'
+                          ? 'bg-blue-50 text-ecar-blue font-bold'
+                          : 'hover:bg-slate-200/70 hover:text-ecar-blue'
+                          }`}
                       >
                         <span>Código Producto</span>
                         <ListFilter size={12} className={filterCode.trim() || stockCodeMode !== 'all' || stockSortBy === 'code' ? 'text-ecar-blue' : 'text-slate-400'} />
@@ -2970,11 +2954,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                       <button
                         type="button"
                         onClick={() => setOpenStockColFilter(openStockColFilter === 'product' ? null : 'product')}
-                        className={`inline-flex items-center gap-1 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
-                          filterProduct.trim() || filterDeposit || filterShelf || stockSortBy === 'name'
-                            ? 'bg-blue-50 text-ecar-blue font-bold'
-                            : 'hover:bg-slate-200/70 hover:text-ecar-blue'
-                        }`}
+                        className={`inline-flex items-center gap-1 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${filterProduct.trim() || filterDeposit || filterShelf || stockSortBy === 'name'
+                          ? 'bg-blue-50 text-ecar-blue font-bold'
+                          : 'hover:bg-slate-200/70 hover:text-ecar-blue'
+                          }`}
                       >
                         <span>Producto</span>
                         <ListFilter size={12} className={filterProduct.trim() || filterDeposit || filterShelf || stockSortBy === 'name' ? 'text-ecar-blue' : 'text-slate-400'} />
@@ -3037,11 +3020,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                       <button
                         type="button"
                         onClick={() => setOpenStockColFilter(openStockColFilter === 'measure' ? null : 'measure')}
-                        className={`inline-flex items-center gap-1 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
-                          filterMeasure.trim() || stockSortBy === 'measure'
-                            ? 'bg-blue-50 text-ecar-blue font-bold'
-                            : 'hover:bg-slate-200/70 hover:text-ecar-blue'
-                        }`}
+                        className={`inline-flex items-center gap-1 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${filterMeasure.trim() || stockSortBy === 'measure'
+                          ? 'bg-blue-50 text-ecar-blue font-bold'
+                          : 'hover:bg-slate-200/70 hover:text-ecar-blue'
+                          }`}
                       >
                         <span>Talle / Medida</span>
                         <ListFilter size={12} className={filterMeasure.trim() || stockSortBy === 'measure' ? 'text-ecar-blue' : 'text-slate-400'} />
@@ -3096,11 +3078,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                       <button
                         type="button"
                         onClick={() => setOpenStockColFilter(openStockColFilter === 'rubro' ? null : 'rubro')}
-                        className={`inline-flex items-center gap-1 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
-                          filterRubro || stockSortBy === 'rubro'
-                            ? 'bg-blue-50 text-ecar-blue font-bold'
-                            : 'hover:bg-slate-200/70 hover:text-ecar-blue'
-                        }`}
+                        className={`inline-flex items-center gap-1 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${filterRubro || stockSortBy === 'rubro'
+                          ? 'bg-blue-50 text-ecar-blue font-bold'
+                          : 'hover:bg-slate-200/70 hover:text-ecar-blue'
+                          }`}
                       >
                         <span>Rubro</span>
                         <ListFilter size={12} className={filterRubro || stockSortBy === 'rubro' ? 'text-ecar-blue' : 'text-slate-400'} />
@@ -3144,11 +3125,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                       <button
                         type="button"
                         onClick={() => setOpenStockColFilter(openStockColFilter === 'real' ? null : 'real')}
-                        className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md transition-colors cursor-pointer ${
-                          stockColMinReal || stockColMaxReal || stockSortBy === 'real' || filterStockStatus === 'CON_STOCK' || filterStockStatus === 'SIN_STOCK'
-                            ? 'bg-blue-50 text-ecar-blue font-bold'
-                            : 'hover:bg-slate-300/60 hover:text-ecar-blue'
-                        }`}
+                        className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md transition-colors cursor-pointer ${stockColMinReal || stockColMaxReal || stockSortBy === 'real' || filterStockStatus === 'CON_STOCK' || filterStockStatus === 'SIN_STOCK'
+                          ? 'bg-blue-50 text-ecar-blue font-bold'
+                          : 'hover:bg-slate-300/60 hover:text-ecar-blue'
+                          }`}
                       >
                         <span>Stock Real</span>
                         <ListFilter size={12} className={stockColMinReal || stockColMaxReal || stockSortBy === 'real' ? 'text-ecar-blue' : 'text-slate-500'} />
@@ -3186,11 +3166,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                         <button
                           type="button"
                           onClick={() => setOpenStockColFilter(openStockColFilter === 'cost' ? null : 'cost')}
-                          className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md transition-colors cursor-pointer ${
-                            stockColMinCost || stockColMaxCost || stockSortBy === 'cost'
-                              ? 'bg-blue-50 text-ecar-blue font-bold'
-                              : 'hover:bg-slate-200/70 hover:text-ecar-blue'
-                          }`}
+                          className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md transition-colors cursor-pointer ${stockColMinCost || stockColMaxCost || stockSortBy === 'cost'
+                            ? 'bg-blue-50 text-ecar-blue font-bold'
+                            : 'hover:bg-slate-200/70 hover:text-ecar-blue'
+                            }`}
                         >
                           <span>Último Costo</span>
                           <ListFilter size={12} className={stockColMinCost || stockColMaxCost || stockSortBy === 'cost' ? 'text-ecar-blue' : 'text-slate-400'} />
@@ -3229,11 +3208,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                         <button
                           type="button"
                           onClick={() => setOpenStockColFilter(openStockColFilter === 'total' ? null : 'total')}
-                          className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md transition-colors cursor-pointer ${
-                            stockColMinTotal || stockColMaxTotal || stockSortBy === 'total'
-                              ? 'bg-blue-50 text-ecar-blue font-bold'
-                              : 'hover:bg-slate-200/70 hover:text-emerald-800'
-                          }`}
+                          className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md transition-colors cursor-pointer ${stockColMinTotal || stockColMaxTotal || stockSortBy === 'total'
+                            ? 'bg-blue-50 text-ecar-blue font-bold'
+                            : 'hover:bg-slate-200/70 hover:text-emerald-800'
+                            }`}
                         >
                           <span>Total ($)</span>
                           <ListFilter size={12} className={stockColMinTotal || stockColMaxTotal || stockSortBy === 'total' ? 'text-ecar-blue' : 'text-emerald-600'} />
@@ -3269,134 +3247,133 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                   {filtered
                     .slice((stockPage - 1) * INVENTORY_PAGE_SIZE, stockPage * INVENTORY_PAGE_SIZE)
                     .map(item => {
-                    const isExpanded = expandedItemId === item.id;
-                    const isOutOfStock = Number(item.current_stock) === 0;
-                    const isLowStock = Number(item.current_stock) <= Number(item.min_stock) && Number(item.min_stock) > 0;
+                      const isExpanded = expandedItemId === item.id;
+                      const isOutOfStock = Number(item.current_stock) === 0;
+                      const isLowStock = Number(item.current_stock) <= Number(item.min_stock) && Number(item.min_stock) > 0;
 
-                    return (
-                      <React.Fragment key={item.id}>
-                        <tr className={`hover:bg-slate-50/80 transition-colors ${isExpanded ? 'bg-blue-50/30' : ''}`}>
-                          <td className="text-center px-1 py-2.5">
-                            <button
-                              onClick={() => setExpandedItemId(isExpanded ? null : item.id)}
-                              className={`p-1 rounded-lg transition-transform ${isExpanded ? 'bg-ecar-blue text-white rotate-180' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'}`}
-                              title={isExpanded ? "Ocultar Kardex" : "Desplegar movimientos y carga rápida"}
-                            >
-                              <ChevronDown size={15} />
-                            </button>
-                          </td>
-
-                          {/* Código Producto */}
-                          <td className="py-2.5 px-3 font-mono font-bold text-slate-700">
-                            {item.item_code || item.barcode || '—'}
-                          </td>
-
-                          {/* Producto */}
-                          <td className="py-2.5 px-3 font-bold text-slate-900 cursor-pointer" onClick={() => setExpandedItemId(isExpanded ? null : item.id)}>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span>{item.name}</span>
-                              {item.deposit && (
-                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-ecar-blue border border-blue-200" title={`Depósito: ${item.deposit}`}>
-                                  🏢 {item.deposit}
-                                </span>
-                              )}
-                              {item.shelf_position && (
-                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
-                                  📍 {formatShelfPosition((item.shelf as any)?.code, item.shelf_position)}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-
-                          {/* Talle / Medida */}
-                          <td className="py-2.5 px-3 text-slate-600 font-medium">
-                            {item.measure || '—'}
-                          </td>
-
-                          {/* Rubro */}
-                          <td className="py-2.5 px-3">
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase bg-slate-100 text-slate-700 border border-slate-200">
-                              {item.rubro || item.category || 'General'}
-                            </span>
-                          </td>
-
-                          {/* Stock Real (Red Highlight like Image 2 when out of stock or low) */}
-                          <td className={`py-2.5 px-3 text-center ${isOutOfStock ? 'bg-red-500 text-white font-black' : isLowStock ? 'bg-amber-400 text-slate-900 font-black' : 'bg-slate-50 font-bold text-slate-800'}`}>
-                            <span className="font-mono text-xs">
-                              {(Number(item.current_stock) || 0).toFixed(2)}
-                            </span>
-                          </td>
-
-                          {/* Último Costo */}
-                          {!isPanolero && (
-                            <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-700">
-                              {fmt(item.unit_cost)}
+                      return (
+                        <React.Fragment key={item.id}>
+                          <tr className={`hover:bg-slate-50/80 transition-colors ${isExpanded ? 'bg-blue-50/30' : ''}`}>
+                            <td className="text-center px-1 py-2.5">
+                              <button
+                                onClick={() => setExpandedItemId(isExpanded ? null : item.id)}
+                                className={`p-1 rounded-lg transition-transform ${isExpanded ? 'bg-ecar-blue text-white rotate-180' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'}`}
+                                title={isExpanded ? "Ocultar Kardex" : "Desplegar movimientos y carga rápida"}
+                              >
+                                <ChevronDown size={15} />
+                              </button>
                             </td>
-                          )}
 
-                          {/* Total Valorizado */}
-                          {!isPanolero && (
-                            <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600 bg-emerald-50/30">
-                              {fmt((Number(item.current_stock) || 0) * (Number(item.unit_cost) || 0))}
+                            {/* Código Producto */}
+                            <td className="py-2.5 px-3 font-mono font-bold text-slate-700">
+                              {item.item_code || item.barcode || '—'}
                             </td>
-                          )}
 
-                          {/* Acciones (Dropdown) */}
-                          <td className="py-2 px-3 text-center">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (stockActionMenu?.item.id === item.id) {
-                                  setStockActionMenu(null);
-                                  return;
-                                }
-                                const rect = e.currentTarget.getBoundingClientRect();
-                                const spaceBelow = window.innerHeight - rect.bottom;
-                                const openUp = spaceBelow < 240;
-                                setStockActionMenu({
-                                  item,
-                                  top: openUp ? rect.top - 6 : rect.bottom + 6,
-                                  right: Math.max(12, window.innerWidth - rect.right),
-                                  openUp,
-                                });
-                              }}
-                              className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                                stockActionMenu?.item.id === item.id
+                            {/* Producto */}
+                            <td className="py-2.5 px-3 font-bold text-slate-900 cursor-pointer" onClick={() => setExpandedItemId(isExpanded ? null : item.id)}>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span>{item.name}</span>
+                                {item.deposit && (
+                                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-ecar-blue border border-blue-200" title={`Depósito: ${item.deposit}`}>
+                                    🏢 {item.deposit}
+                                  </span>
+                                )}
+                                {item.shelf_position && (
+                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                                    📍 {formatShelfPosition((item.shelf as any)?.code, item.shelf_position)}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            {/* Talle / Medida */}
+                            <td className="py-2.5 px-3 text-slate-600 font-medium">
+                              {item.measure || '—'}
+                            </td>
+
+                            {/* Rubro */}
+                            <td className="py-2.5 px-3">
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase bg-slate-100 text-slate-700 border border-slate-200">
+                                {item.rubro || item.category || 'General'}
+                              </span>
+                            </td>
+
+                            {/* Stock Real (Red Highlight like Image 2 when out of stock or low) */}
+                            <td className={`py-2.5 px-3 text-center ${isOutOfStock ? 'bg-red-500 text-white font-black' : isLowStock ? 'bg-amber-400 text-slate-900 font-black' : 'bg-slate-50 font-bold text-slate-800'}`}>
+                              <span className="font-mono text-xs">
+                                {(Number(item.current_stock) || 0).toFixed(2)}
+                              </span>
+                            </td>
+
+                            {/* Último Costo */}
+                            {!isPanolero && (
+                              <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-700">
+                                {fmt(item.unit_cost)}
+                              </td>
+                            )}
+
+                            {/* Total Valorizado */}
+                            {!isPanolero && (
+                              <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600 bg-emerald-50/30">
+                                {fmt((Number(item.current_stock) || 0) * (Number(item.unit_cost) || 0))}
+                              </td>
+                            )}
+
+                            {/* Acciones (Dropdown) */}
+                            <td className="py-2 px-3 text-center">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (stockActionMenu?.item.id === item.id) {
+                                    setStockActionMenu(null);
+                                    return;
+                                  }
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const spaceBelow = window.innerHeight - rect.bottom;
+                                  const openUp = spaceBelow < 240;
+                                  setStockActionMenu({
+                                    item,
+                                    top: openUp ? rect.top - 6 : rect.bottom + 6,
+                                    right: Math.max(12, window.innerWidth - rect.right),
+                                    openUp,
+                                  });
+                                }}
+                                className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${stockActionMenu?.item.id === item.id
                                   ? 'bg-ecar-blue text-white border-ecar-blue shadow-2xs'
                                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-slate-300'
-                              }`}
-                            >
-                              <span>Acciones</span>
-                              <ChevronDown
-                                size={13}
-                                className={`transition-transform ${stockActionMenu?.item.id === item.id ? 'rotate-180' : ''}`}
-                              />
-                            </button>
-                          </td>
-                        </tr>
-
-                        {/* Accordion Kardex Details */}
-                        {isExpanded && (
-                          <tr className="bg-slate-100/90 border-b-2 border-slate-300 shadow-inner">
-                            <td colSpan={isPanolero ? 7 : 9} className="p-4 bg-slate-100/90">
-                              <ItemMovementsAccordion
-                                item={item}
-                                projects={projects || []}
-                                deposits={deposits || []}
-                                shelves={shelves || []}
-                                onOpenNewDepositModal={() => {
-                                  setEditingDeposit(null);
-                                  setDepositForm({ name: '', location: '' });
-                                  setShowDepositModal(true);
-                                }}
-                              />
+                                  }`}
+                              >
+                                <span>Acciones</span>
+                                <ChevronDown
+                                  size={13}
+                                  className={`transition-transform ${stockActionMenu?.item.id === item.id ? 'rotate-180' : ''}`}
+                                />
+                              </button>
                             </td>
                           </tr>
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
+
+                          {/* Accordion Kardex Details */}
+                          {isExpanded && (
+                            <tr className="bg-slate-100/90 border-b-2 border-slate-300 shadow-inner">
+                              <td colSpan={isPanolero ? 7 : 9} className="p-4 bg-slate-100/90">
+                                <ItemMovementsAccordion
+                                  item={item}
+                                  projects={projects || []}
+                                  deposits={deposits || []}
+                                  shelves={shelves || []}
+                                  onOpenNewDepositModal={() => {
+                                    setEditingDeposit(null);
+                                    setDepositForm({ name: '', location: '' });
+                                    setShowDepositModal(true);
+                                  }}
+                                />
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
 
                   {filtered.length === 0 && (
                     <tr>
@@ -3617,33 +3594,33 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                     .filter(i => (i.reserved_stock || 0) > 0)
                     .slice((reservedPage - 1) * INVENTORY_PAGE_SIZE, reservedPage * INVENTORY_PAGE_SIZE)
                     .map(item => {
-                    const real = Number(item.current_stock) || 0;
-                    const reserved = Number(item.reserved_stock) || 0;
-                    const available = Math.max(0, real - reserved);
+                      const real = Number(item.current_stock) || 0;
+                      const reserved = Number(item.reserved_stock) || 0;
+                      const available = Math.max(0, real - reserved);
 
-                    return (
-                      <tr key={item.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="py-3 px-3 font-mono font-bold text-slate-700">{item.item_code || item.barcode || '—'}</td>
-                        <td className="py-3 px-3 font-bold text-slate-900">{item.name}</td>
-                        <td className="py-3 px-3 text-slate-600">{item.measure || '—'}</td>
-                        <td className="py-3 px-3"><span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 uppercase text-[10px] font-semibold">{item.rubro || item.category || 'General'}</span></td>
-                        <td className="py-3 px-3 text-center font-mono font-bold text-slate-800">{real.toFixed(2)}</td>
-                        <td className="py-3 px-3 text-center font-mono font-bold text-amber-700 bg-amber-50/50">{reserved.toFixed(2)}</td>
-                        <td className="py-3 px-3 text-center font-mono font-bold text-emerald-700 bg-emerald-50/50">{available.toFixed(2)}</td>
-                        <td className="py-3 px-3 text-center">
-                          <button
-                            onClick={() => {
-                              setShowMovement(item);
-                              setMovForm({ movement_type: 'out', quantity: String(reserved), notes: 'Despacho de stock reservado', project_id: '' });
-                            }}
-                            className="px-3 py-1 bg-ecar-blue hover:bg-blue-700 text-white rounded-lg font-bold text-xs transition-colors inline-flex items-center gap-1 shadow-2xs"
-                          >
-                            <ArrowDownToLine size={13} /> Despachar
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                      return (
+                        <tr key={item.id} className="hover:bg-slate-50 transition-colors">
+                          <td className="py-3 px-3 font-mono font-bold text-slate-700">{item.item_code || item.barcode || '—'}</td>
+                          <td className="py-3 px-3 font-bold text-slate-900">{item.name}</td>
+                          <td className="py-3 px-3 text-slate-600">{item.measure || '—'}</td>
+                          <td className="py-3 px-3"><span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 uppercase text-[10px] font-semibold">{item.rubro || item.category || 'General'}</span></td>
+                          <td className="py-3 px-3 text-center font-mono font-bold text-slate-800">{real.toFixed(2)}</td>
+                          <td className="py-3 px-3 text-center font-mono font-bold text-amber-700 bg-amber-50/50">{reserved.toFixed(2)}</td>
+                          <td className="py-3 px-3 text-center font-mono font-bold text-emerald-700 bg-emerald-50/50">{available.toFixed(2)}</td>
+                          <td className="py-3 px-3 text-center">
+                            <button
+                              onClick={() => {
+                                setShowMovement(item);
+                                setMovForm({ movement_type: 'out', quantity: String(reserved), notes: 'Despacho de stock reservado', project_id: '' });
+                              }}
+                              className="px-3 py-1 bg-ecar-blue hover:bg-blue-700 text-white rounded-lg font-bold text-xs transition-colors inline-flex items-center gap-1 shadow-2xs"
+                            >
+                              <ArrowDownToLine size={13} /> Despachar
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
 
                   {(items || []).filter(i => (i.reserved_stock || 0) > 0).length === 0 && (
                     <tr>
@@ -3785,7 +3762,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                   {allPriceHistories.map(h => {
                     const isIncrease = (h.price_diff_ars || 0) > 0;
                     const isDecrease = (h.price_diff_ars || 0) < 0;
-                    const invoiceLabel = h.invoice_number 
+                    const invoiceLabel = h.invoice_number
                       ? `${h.invoice_type || 'FC'} ${h.invoice_number}`
                       : 'Ajuste Manual';
                     const supplierLabel = h.supplier_name || h.supplier?.name || h.item?.last_supplier?.name || '—';
@@ -3981,11 +3958,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                       key={pill.id}
                       type="button"
                       onClick={() => setToolStatusFilter(pill.id)}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
-                        toolStatusFilter === pill.id
-                          ? pill.activeClass
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                      }`}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${toolStatusFilter === pill.id
+                        ? pill.activeClass
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
                     >
                       {pill.label}
                     </button>
@@ -4028,9 +4004,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                       <button
                         type="button"
                         onClick={() => toggleToolGroup(group.groupName)}
-                        className={`w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
-                          isOpen ? 'bg-slate-100/90 border-b border-slate-200' : 'hover:bg-slate-50'
-                        }`}
+                        className={`w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-left transition-colors cursor-pointer ${isOpen ? 'bg-slate-100/90 border-b border-slate-200' : 'hover:bg-slate-50'
+                          }`}
                       >
                         <div className="flex items-center gap-2.5">
                           <span className="text-slate-500">
@@ -4050,11 +4025,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                             {group.disponibles} disp.
                           </span>
                           <span className="text-slate-300">·</span>
-                          <span className={`px-2 py-0.5 rounded-md font-mono ${
-                            group.prestadas > 0
-                              ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                              : 'bg-slate-50 text-slate-400'
-                          }`}>
+                          <span className={`px-2 py-0.5 rounded-md font-mono ${group.prestadas > 0
+                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                            : 'bg-slate-50 text-slate-400'
+                            }`}>
                             {group.prestadas} prestadas
                           </span>
                           {group.reparacion > 0 && (
@@ -4238,31 +4212,31 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                     {returnedAssignments
                       .slice((returnedToolsPage - 1) * INVENTORY_PAGE_SIZE, returnedToolsPage * INVENTORY_PAGE_SIZE)
                       .map(a => {
-                      const isDamaged = a.status === 'damaged';
-                      return (
-                        <tr key={a.id} className={isDamaged ? 'bg-red-50/50' : ''}>
-                          <td className="font-medium text-gray-900">{(a.item as any)?.name || '—'}</td>
-                          <td className="text-gray-800 font-medium">{(a.employee as any)?.full_name || 'Sin asignar'}</td>
-                          <td className="text-gray-600 font-medium">{(a.project as any)?.name || 'Sin obra'}</td>
-                          <td className="font-mono text-xs text-gray-500">{new Date(a.assigned_date).toLocaleDateString('es-AR')}</td>
-                          <td className="font-mono text-xs text-gray-500 font-bold">{a.returned_date ? new Date(a.returned_date).toLocaleDateString('es-AR') : '-'}</td>
-                          <td className="text-center">
-                            <span className={`badge ${isDamaged ? 'badge-danger' : 'badge-success'}`}>
-                              {isDamaged ? '🔴 Con Novedad (Rota)' : '🟢 En Buen Estado'}
-                            </span>
-                          </td>
-                          <td className="text-xs text-gray-700 font-medium">
-                            {a.notes ? (
-                              <span className={`p-1.5 rounded-md inline-block font-semibold ${isDamaged ? 'bg-red-100 text-red-800 border border-red-200' : 'bg-gray-100 text-gray-700'}`}>
-                                {a.notes}
+                        const isDamaged = a.status === 'damaged';
+                        return (
+                          <tr key={a.id} className={isDamaged ? 'bg-red-50/50' : ''}>
+                            <td className="font-medium text-gray-900">{(a.item as any)?.name || '—'}</td>
+                            <td className="text-gray-800 font-medium">{(a.employee as any)?.full_name || 'Sin asignar'}</td>
+                            <td className="text-gray-600 font-medium">{(a.project as any)?.name || 'Sin obra'}</td>
+                            <td className="font-mono text-xs text-gray-500">{new Date(a.assigned_date).toLocaleDateString('es-AR')}</td>
+                            <td className="font-mono text-xs text-gray-500 font-bold">{a.returned_date ? new Date(a.returned_date).toLocaleDateString('es-AR') : '-'}</td>
+                            <td className="text-center">
+                              <span className={`badge ${isDamaged ? 'badge-danger' : 'badge-success'}`}>
+                                {isDamaged ? '🔴 Con Novedad (Rota)' : '🟢 En Buen Estado'}
                               </span>
-                            ) : (
-                              <span className="text-gray-400 italic">Sin novedades</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                            </td>
+                            <td className="text-xs text-gray-700 font-medium">
+                              {a.notes ? (
+                                <span className={`p-1.5 rounded-md inline-block font-semibold ${isDamaged ? 'bg-red-100 text-red-800 border border-red-200' : 'bg-gray-100 text-gray-700'}`}>
+                                  {a.notes}
+                                </span>
+                              ) : (
+                                <span className="text-gray-400 italic">Sin novedades</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                   </tbody>
                 </table>
                 <ClinicalPagination
@@ -4402,11 +4376,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                 type="button"
                 onClick={exportMovementsExcel}
                 disabled={totalMovementsCount === 0 || isExportingMovements}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all shadow-2xs ${
-                  totalMovementsCount > 0 && !isExportingMovements
-                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
-                    : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                }`}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all shadow-2xs ${totalMovementsCount > 0 && !isExportingMovements
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
+                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                  }`}
                 title="Descargar auditoría completa de movimientos en formato Excel (.xlsx)"
               >
                 <FileSpreadsheet size={15} />
@@ -4428,46 +4401,46 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
             movColRecipient.trim() ||
             movColCreatedBy.trim() ||
             movColNotes.trim()) && (
-            <div className="px-4 py-2 bg-blue-50/50 border-b border-blue-100 flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="font-bold text-slate-500 uppercase tracking-wider mr-1">Filtros de columna:</span>
-              {(movColDateFrom || movColDateTo) && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                  Fecha: {movColDateFrom || '...'} → {movColDateTo || '...'}
-                  <button type="button" onClick={() => { setMovColDateFrom(''); setMovColDateTo(''); }} className="hover:text-red-600"><X size={11} /></button>
-                </span>
-              )}
-              {movColItemText.trim() && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                  Ítem: {movColItemText}
-                  <button type="button" onClick={() => setMovColItemText('')} className="hover:text-red-600"><X size={11} /></button>
-                </span>
-              )}
-              {(movColMinQty || movColMaxQty) && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                  Cantidad: {movColMinQty || '0'} – {movColMaxQty || '∞'}
-                  <button type="button" onClick={() => { setMovColMinQty(''); setMovColMaxQty(''); }} className="hover:text-red-600"><X size={11} /></button>
-                </span>
-              )}
-              {movColRecipient.trim() && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                  Receptor: {movColRecipient}
-                  <button type="button" onClick={() => setMovColRecipient('')} className="hover:text-red-600"><X size={11} /></button>
-                </span>
-              )}
-              {movColCreatedBy.trim() && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                  Pañol: {movColCreatedBy}
-                  <button type="button" onClick={() => setMovColCreatedBy('')} className="hover:text-red-600"><X size={11} /></button>
-                </span>
-              )}
-              {movColNotes.trim() && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
-                  Ref: {movColNotes}
-                  <button type="button" onClick={() => setMovColNotes('')} className="hover:text-red-600"><X size={11} /></button>
-                </span>
-              )}
-            </div>
-          )}
+              <div className="px-4 py-2 bg-blue-50/50 border-b border-blue-100 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-bold text-slate-500 uppercase tracking-wider mr-1">Filtros de columna:</span>
+                {(movColDateFrom || movColDateTo) && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Fecha: {movColDateFrom || '...'} → {movColDateTo || '...'}
+                    <button type="button" onClick={() => { setMovColDateFrom(''); setMovColDateTo(''); }} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+                {movColItemText.trim() && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Ítem: {movColItemText}
+                    <button type="button" onClick={() => setMovColItemText('')} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+                {(movColMinQty || movColMaxQty) && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Cantidad: {movColMinQty || '0'} – {movColMaxQty || '∞'}
+                    <button type="button" onClick={() => { setMovColMinQty(''); setMovColMaxQty(''); }} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+                {movColRecipient.trim() && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Receptor: {movColRecipient}
+                    <button type="button" onClick={() => setMovColRecipient('')} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+                {movColCreatedBy.trim() && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Pañol: {movColCreatedBy}
+                    <button type="button" onClick={() => setMovColCreatedBy('')} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+                {movColNotes.trim() && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-ecar-blue font-semibold">
+                    Ref: {movColNotes}
+                    <button type="button" onClick={() => setMovColNotes('')} className="hover:text-red-600"><X size={11} /></button>
+                  </span>
+                )}
+              </div>
+            )}
 
           {/* Overlay transparente para cerrar popover de columna al hacer clic afuera */}
           {openMovColFilter && (
@@ -4488,11 +4461,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                     <button
                       type="button"
                       onClick={() => setOpenMovColFilter(openMovColFilter === 'date' ? null : 'date')}
-                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
-                        movColDateFrom || movColDateTo || movSortBy === 'created_at' && movSortDir === 'asc'
-                          ? 'bg-blue-50 text-ecar-blue font-bold'
-                          : 'hover:bg-slate-200/60 hover:text-ecar-blue'
-                      }`}
+                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${movColDateFrom || movColDateTo || movSortBy === 'created_at' && movSortDir === 'asc'
+                        ? 'bg-blue-50 text-ecar-blue font-bold'
+                        : 'hover:bg-slate-200/60 hover:text-ecar-blue'
+                        }`}
                     >
                       <span>Fecha / Hora</span>
                       <ListFilter size={13} className={movColDateFrom || movColDateTo ? 'text-ecar-blue' : 'text-slate-400'} />
@@ -4518,22 +4490,20 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                           <button
                             type="button"
                             onClick={() => { setMovSortBy('created_at'); setMovSortDir('desc'); }}
-                            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 ${
-                              movSortBy === 'created_at' && movSortDir === 'desc'
-                                ? 'bg-ecar-blue text-white border-ecar-blue'
-                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                            }`}
+                            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 ${movSortBy === 'created_at' && movSortDir === 'desc'
+                              ? 'bg-ecar-blue text-white border-ecar-blue'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                              }`}
                           >
                             <ArrowUpDown size={11} /> Más recientes
                           </button>
                           <button
                             type="button"
                             onClick={() => { setMovSortBy('created_at'); setMovSortDir('asc'); }}
-                            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 ${
-                              movSortBy === 'created_at' && movSortDir === 'asc'
-                                ? 'bg-ecar-blue text-white border-ecar-blue'
-                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                            }`}
+                            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 ${movSortBy === 'created_at' && movSortDir === 'asc'
+                              ? 'bg-ecar-blue text-white border-ecar-blue'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                              }`}
                           >
                             <ArrowUpDown size={11} /> Más antiguos
                           </button>
@@ -4607,11 +4577,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                     <button
                       type="button"
                       onClick={() => setOpenMovColFilter(openMovColFilter === 'item' ? null : 'item')}
-                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
-                        movColItemText.trim()
-                          ? 'bg-blue-50 text-ecar-blue font-bold'
-                          : 'hover:bg-slate-200/60 hover:text-ecar-blue'
-                      }`}
+                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${movColItemText.trim()
+                        ? 'bg-blue-50 text-ecar-blue font-bold'
+                        : 'hover:bg-slate-200/60 hover:text-ecar-blue'
+                        }`}
                     >
                       <span>Ítem / Material</span>
                       <ListFilter size={13} className={movColItemText.trim() ? 'text-ecar-blue' : 'text-slate-400'} />
@@ -4679,11 +4648,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                     <button
                       type="button"
                       onClick={() => setOpenMovColFilter(openMovColFilter === 'type' ? null : 'type')}
-                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
-                        movementFilterType
-                          ? 'bg-blue-50 text-ecar-blue font-bold'
-                          : 'hover:bg-slate-200/60 hover:text-ecar-blue'
-                      }`}
+                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${movementFilterType
+                        ? 'bg-blue-50 text-ecar-blue font-bold'
+                        : 'hover:bg-slate-200/60 hover:text-ecar-blue'
+                        }`}
                     >
                       <span>Tipo Operación</span>
                       <ListFilter size={13} className={movementFilterType ? 'text-ecar-blue' : 'text-slate-400'} />
@@ -4707,11 +4675,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                               setMovementFilterType(opt.id);
                               setOpenMovColFilter(null);
                             }}
-                            className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold flex items-center gap-2 transition-colors ${
-                              movementFilterType === opt.id
-                                ? 'bg-blue-50 text-ecar-blue'
-                                : 'hover:bg-slate-50 text-slate-700'
-                            }`}
+                            className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold flex items-center gap-2 transition-colors ${movementFilterType === opt.id
+                              ? 'bg-blue-50 text-ecar-blue'
+                              : 'hover:bg-slate-50 text-slate-700'
+                              }`}
                           >
                             <span className={`w-2 h-2 rounded-full ${opt.dot}`} />
                             <span>{opt.label}</span>
@@ -4726,11 +4693,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                     <button
                       type="button"
                       onClick={() => setOpenMovColFilter(openMovColFilter === 'qty' ? null : 'qty')}
-                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 rounded-md transition-colors cursor-pointer ${
-                        movColMinQty || movColMaxQty || movSortBy === 'quantity'
-                          ? 'bg-blue-50 text-ecar-blue font-bold'
-                          : 'hover:bg-slate-200/60 hover:text-ecar-blue'
-                      }`}
+                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 rounded-md transition-colors cursor-pointer ${movColMinQty || movColMaxQty || movSortBy === 'quantity'
+                        ? 'bg-blue-50 text-ecar-blue font-bold'
+                        : 'hover:bg-slate-200/60 hover:text-ecar-blue'
+                        }`}
                     >
                       <span>Cantidad</span>
                       <ListFilter size={13} className={movColMinQty || movColMaxQty || movSortBy === 'quantity' ? 'text-ecar-blue' : 'text-slate-400'} />
@@ -4761,22 +4727,20 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                           <button
                             type="button"
                             onClick={() => { setMovSortBy('quantity'); setMovSortDir('desc'); }}
-                            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 ${
-                              movSortBy === 'quantity' && movSortDir === 'desc'
-                                ? 'bg-ecar-blue text-white border-ecar-blue'
-                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                            }`}
+                            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 ${movSortBy === 'quantity' && movSortDir === 'desc'
+                              ? 'bg-ecar-blue text-white border-ecar-blue'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                              }`}
                           >
                             Mayor a menor
                           </button>
                           <button
                             type="button"
                             onClick={() => { setMovSortBy('quantity'); setMovSortDir('asc'); }}
-                            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 ${
-                              movSortBy === 'quantity' && movSortDir === 'asc'
-                                ? 'bg-ecar-blue text-white border-ecar-blue'
-                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                            }`}
+                            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 ${movSortBy === 'quantity' && movSortDir === 'asc'
+                              ? 'bg-ecar-blue text-white border-ecar-blue'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                              }`}
                           >
                             Menor a mayor
                           </button>
@@ -4814,11 +4778,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                     <button
                       type="button"
                       onClick={() => setOpenMovColFilter(openMovColFilter === 'project' ? null : 'project')}
-                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
-                        movementFilterProject || movColRecipient.trim()
-                          ? 'bg-blue-50 text-ecar-blue font-bold'
-                          : 'hover:bg-slate-200/60 hover:text-ecar-blue'
-                      }`}
+                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${movementFilterProject || movColRecipient.trim()
+                        ? 'bg-blue-50 text-ecar-blue font-bold'
+                        : 'hover:bg-slate-200/60 hover:text-ecar-blue'
+                        }`}
                     >
                       <span>Obra Destino</span>
                       <ListFilter size={13} className={movementFilterProject || movColRecipient.trim() ? 'text-ecar-blue' : 'text-slate-400'} />
@@ -4875,11 +4838,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                     <button
                       type="button"
                       onClick={() => setOpenMovColFilter(openMovColFilter === 'author' ? null : 'author')}
-                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
-                        movColCreatedBy.trim()
-                          ? 'bg-blue-50 text-ecar-blue font-bold'
-                          : 'hover:bg-slate-200/60 hover:text-ecar-blue'
-                      }`}
+                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${movColCreatedBy.trim()
+                        ? 'bg-blue-50 text-ecar-blue font-bold'
+                        : 'hover:bg-slate-200/60 hover:text-ecar-blue'
+                        }`}
                     >
                       <span>Responsable Pañol</span>
                       <ListFilter size={13} className={movColCreatedBy.trim() ? 'text-ecar-blue' : 'text-slate-400'} />
@@ -4921,9 +4883,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                                     setMovColCreatedBy(author);
                                     setOpenMovColFilter(null);
                                   }}
-                                  className={`w-full px-2.5 py-1.5 text-left text-xs truncate hover:bg-blue-50 hover:text-ecar-blue ${
-                                    movColCreatedBy === author ? 'bg-blue-50 text-ecar-blue font-bold' : ''
-                                  }`}
+                                  className={`w-full px-2.5 py-1.5 text-left text-xs truncate hover:bg-blue-50 hover:text-ecar-blue ${movColCreatedBy === author ? 'bg-blue-50 text-ecar-blue font-bold' : ''
+                                    }`}
                                 >
                                   {author}
                                 </button>
@@ -4939,11 +4900,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                     <button
                       type="button"
                       onClick={() => setOpenMovColFilter(openMovColFilter === 'notes' ? null : 'notes')}
-                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${
-                        movColNotes.trim()
-                          ? 'bg-blue-50 text-ecar-blue font-bold'
-                          : 'hover:bg-slate-200/60 hover:text-ecar-blue'
-                      }`}
+                      className={`inline-flex items-center gap-1.5 px-1.5 py-1 -mx-1.5 rounded-md transition-colors cursor-pointer ${movColNotes.trim()
+                        ? 'bg-blue-50 text-ecar-blue font-bold'
+                        : 'hover:bg-slate-200/60 hover:text-ecar-blue'
+                        }`}
                     >
                       <span>Detalle / Referencia</span>
                       <ListFilter size={13} className={movColNotes.trim() ? 'text-ecar-blue' : 'text-slate-400'} />
@@ -5027,17 +4987,16 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                     const isMulti = group.enrichedItems.length > 1;
                     const previewNames = isMulti
                       ? group.enrichedItems
-                          .slice(0, 2)
-                          .map((it: any) => it.name)
-                          .join(', ') + (group.enrichedItems.length > 2 ? ` +${group.enrichedItems.length - 2} más` : '')
+                        .slice(0, 2)
+                        .map((it: any) => it.name)
+                        .join(', ') + (group.enrichedItems.length > 2 ? ` +${group.enrichedItems.length - 2} más` : '')
                       : '';
 
                     return (
                       <React.Fragment key={group.id}>
                         <tr
-                          className={`hover:bg-slate-50/90 transition-colors cursor-pointer ${
-                            isExpanded ? 'bg-blue-50/40' : ''
-                          }`}
+                          className={`hover:bg-slate-50/90 transition-colors cursor-pointer ${isExpanded ? 'bg-blue-50/40' : ''
+                            }`}
                           onClick={() => toggleGroup(group.id)}
                         >
                           <td className="text-center px-2">
@@ -5047,11 +5006,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                                 e.stopPropagation();
                                 toggleGroup(group.id);
                               }}
-                              className={`p-1 rounded-lg transition-all ${
-                                isExpanded
-                                  ? 'bg-ecar-blue text-white rotate-180 shadow-2xs'
-                                  : 'text-slate-400 hover:text-ecar-blue hover:bg-slate-100'
-                              }`}
+                              className={`p-1 rounded-lg transition-all ${isExpanded
+                                ? 'bg-ecar-blue text-white rotate-180 shadow-2xs'
+                                : 'text-slate-400 hover:text-ecar-blue hover:bg-slate-100'
+                                }`}
                               title={isExpanded ? 'Ocultar detalle completo' : 'Ver detalle completo del envío'}
                             >
                               <ChevronDown size={15} />
@@ -5104,23 +5062,22 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
 
                           <td>
                             <span
-                              className={`badge ${
-                                group.movement_type === 'in'
-                                  ? 'badge-success'
-                                  : group.movement_type === 'out'
+                              className={`badge ${group.movement_type === 'in'
+                                ? 'badge-success'
+                                : group.movement_type === 'out'
                                   ? 'badge-danger'
                                   : group.movement_type === 'return'
-                                  ? 'badge-info'
-                                  : 'badge-neutral'
-                              }`}
+                                    ? 'badge-info'
+                                    : 'badge-neutral'
+                                }`}
                             >
                               {group.movement_type === 'in'
                                 ? 'Ingreso Stock'
                                 : group.movement_type === 'out'
-                                ? 'Egreso / Despacho'
-                                : group.movement_type === 'return'
-                                ? 'Devolución'
-                                : 'Ajuste'}
+                                  ? 'Egreso / Despacho'
+                                  : group.movement_type === 'return'
+                                    ? 'Devolución'
+                                    : 'Ajuste'}
                             </span>
                           </td>
 
@@ -5391,8 +5348,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                                             {group.movement_type === 'in'
                                               ? 'Cant. Ingresada'
                                               : group.movement_type === 'out'
-                                              ? 'Cant. Enviada'
-                                              : 'Cantidad'}
+                                                ? 'Cant. Enviada'
+                                                : 'Cantidad'}
                                           </th>
                                           <th className="px-3.5 py-2 font-bold text-center">Stock Actual Pañol</th>
                                           {showPrices && <th className="px-3.5 py-2 font-bold text-right">Costo Unit.</th>}
@@ -5431,13 +5388,12 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                                               </td>
                                               <td className="px-3.5 py-2.5 text-center font-mono font-bold text-slate-900 whitespace-nowrap">
                                                 <span
-                                                  className={`px-2 py-0.5 rounded-md ${
-                                                    group.movement_type === 'out'
-                                                      ? 'bg-red-50 text-red-700 border border-red-200'
-                                                      : group.movement_type === 'in'
+                                                  className={`px-2 py-0.5 rounded-md ${group.movement_type === 'out'
+                                                    ? 'bg-red-50 text-red-700 border border-red-200'
+                                                    : group.movement_type === 'in'
                                                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                                       : 'bg-slate-100 text-slate-800'
-                                                  }`}
+                                                    }`}
                                                 >
                                                   {it.quantity} {it.unit}
                                                 </span>
@@ -5648,7 +5604,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
               {/* Warehouse Layout Map 10m x 5m */}
               <div className="p-6 bg-slate-50">
                 <div className="relative border-2 border-slate-300 rounded-2xl p-6 bg-white shadow-xl max-w-5xl mx-auto overflow-hidden">
-                  
+
                   {/* Top Header Label */}
                   <div className="text-center font-black text-sm tracking-wider uppercase bg-gradient-to-r from-ecar-blueDark to-ecar-blue text-white py-2.5 rounded-xl mb-6 shadow-md border border-white/20">
                     ALMACÉN PEQUEÑO — 50 m² (10 m x 5 m)
@@ -5661,7 +5617,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
 
                   {/* Shelves Layout Canvas */}
                   <div className="relative z-10 space-y-8 py-4">
-                    
+
                     {/* Top Row: A, B, C */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                       {[
@@ -5791,7 +5747,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                         <td><span className="badge badge-neutral">{SHELF_TYPES[s.shelf_type]?.icon} {SHELF_TYPES[s.shelf_type]?.label}</span></td>
                         <td className="text-center font-mono">{s.rows_count} Niveles × {s.columns_count} Bins</td>
                         <td className="text-center"><span className="px-2 py-0.5 rounded-full text-xs font-bold" style={{ backgroundColor: `${s.color}20`, color: s.color }}>{itemsByShelf[s.id] || 0}</span></td>
-                      <td className="text-gray-500 text-xs">{s.notes || '—'}</td>
+                        <td className="text-gray-500 text-xs">{s.notes || '—'}</td>
                         <td className="text-center">
                           <div className="flex items-center justify-center gap-1">
                             <button onClick={() => setViewingShelf(s)} className="p-1.5 hover:bg-gray-100 rounded-lg" title="Ver niveles y bins"><Search size={14} className="text-gray-600" /></button>
@@ -6156,11 +6112,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                       type="button"
                       key={emoji}
                       onClick={() => setCategoryForm({ ...categoryForm, icon: emoji })}
-                      className={`text-xl w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
-                        categoryForm.icon === emoji
-                          ? 'bg-blue-100 border-2 border-ecar-blue scale-110 shadow-xs'
-                          : 'bg-slate-100 hover:bg-slate-200 border border-slate-200'
-                      }`}
+                      className={`text-xl w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer ${categoryForm.icon === emoji
+                        ? 'bg-blue-100 border-2 border-ecar-blue scale-110 shadow-xs'
+                        : 'bg-slate-100 hover:bg-slate-200 border border-slate-200'
+                        }`}
                     >
                       {emoji}
                     </button>
@@ -6330,8 +6285,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                 <div>
                   <label className="text-xs font-bold text-gray-500">Rotación</label>
                   <div className="flex items-center gap-2">
-                      <input type="range" min="0" max="360" value={shelfForm.rotation} onChange={e => setShelfForm({ ...shelfForm, rotation: e.target.value })} className="w-full" />
-                      <span className="text-xs font-mono w-8">{shelfForm.rotation}º</span>
+                    <input type="range" min="0" max="360" value={shelfForm.rotation} onChange={e => setShelfForm({ ...shelfForm, rotation: e.target.value })} className="w-full" />
+                    <span className="text-xs font-mono w-8">{shelfForm.rotation}º</span>
                   </div>
                 </div>
               </div>
@@ -6471,7 +6426,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
               </div>
 
               <div className="bg-orange-50 border border-orange-200 rounded-xl p-3 text-xs text-orange-800">
-                <strong>Resumen:</strong> Se enviará un pedido de compra con {repoItems.length} ítem{repoItems.length > 1 ? 's' : ''} 
+                <strong>Resumen:</strong> Se enviará un pedido de compra con {repoItems.length} ítem{repoItems.length > 1 ? 's' : ''}
                 {repoProjectId ? ` imputado al proyecto "${(projects || []).find(p => p.id === repoProjectId)?.name}"` : ' sin centro de costo asignado'}.
               </div>
 
@@ -6705,55 +6660,54 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
                   />
                   <div className="max-h-72 overflow-y-auto border border-slate-200 rounded-xl shadow-inner bg-white divide-y divide-slate-100">
                     {items?.filter(i => {
-                        if (dispatchFilterToolsOnly && !isToolItem(i)) return false;
-                        if (!dispatchSearch) return dispatchFilterToolsOnly;
-                        const s = dispatchSearch.toLowerCase();
-                        return i.name.toLowerCase().includes(s) || (i.item_code || '').toLowerCase().includes(s) || (i.barcode || '').toLowerCase().includes(s);
-                      }).slice(0, 30).map(item => {
-                        const inCart = dispatchCartItems.find(c => c.item.id === item.id);
-                        const inCartQty = inCart ? (parseFloat(inCart.qty) || 1) : 0;
+                      if (dispatchFilterToolsOnly && !isToolItem(i)) return false;
+                      if (!dispatchSearch) return dispatchFilterToolsOnly;
+                      const s = dispatchSearch.toLowerCase();
+                      return i.name.toLowerCase().includes(s) || (i.item_code || '').toLowerCase().includes(s) || (i.barcode || '').toLowerCase().includes(s);
+                    }).slice(0, 30).map(item => {
+                      const inCart = dispatchCartItems.find(c => c.item.id === item.id);
+                      const inCartQty = inCart ? (parseFloat(inCart.qty) || 1) : 0;
 
-                        return (
-                          <div key={item.id} className="p-3 hover:bg-orange-50/50 flex justify-between items-center transition-colors">
-                            <div className="flex-1 mr-3">
-                              <p className="font-bold text-slate-800 text-sm flex items-center gap-2">
-                                <span>{item.name}</span>
-                                {item.measure && <span className="text-slate-500 font-normal text-xs">({item.measure})</span>}
-                                {isToolItem(item) && (
-                                  <span className="text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-bold px-1.5 py-0.2 rounded">⚡ Herramienta</span>
-                                )}
-                              </p>
-                              <p className="text-xs text-slate-500 font-mono">Stock actual: <span className="font-bold text-slate-700">{item.current_stock} {item.unit}</span> | Cód: {item.item_code || item.barcode || 'S/C'}</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                if (item.current_stock <= 0) {
-                                  const confirm = await useModalStore.getState().showConfirm('Sin Stock', `El artículo "${item.name}" no tiene stock disponible para despachar. ¿Deseas agregarlo de todos modos?`);
-                                  if (!confirm) return;
-                                }
-                                setDispatchCartItems(prev => {
-                                  const existingIdx = prev.findIndex(i => i.item.id === item.id);
-                                  if (existingIdx >= 0) {
-                                    const next = [...prev];
-                                    const currentQty = parseFloat(next[existingIdx].qty) || 1;
-                                    next[existingIdx] = { ...next[existingIdx], qty: String(currentQty + 1) };
-                                    return next;
-                                  }
-                                  return [...prev, { item, qty: '1' }];
-                                });
-                              }}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-sm cursor-pointer shrink-0 flex items-center gap-1 ${
-                                inCartQty > 0
-                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                  : 'bg-orange-100 text-orange-700 hover:bg-orange-600 hover:text-white'
-                              }`}
-                            >
-                              {inCartQty > 0 ? `✓ En remito (${inCartQty}) +1` : '+ Añadir'}
-                            </button>
+                      return (
+                        <div key={item.id} className="p-3 hover:bg-orange-50/50 flex justify-between items-center transition-colors">
+                          <div className="flex-1 mr-3">
+                            <p className="font-bold text-slate-800 text-sm flex items-center gap-2">
+                              <span>{item.name}</span>
+                              {item.measure && <span className="text-slate-500 font-normal text-xs">({item.measure})</span>}
+                              {isToolItem(item) && (
+                                <span className="text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-bold px-1.5 py-0.2 rounded">⚡ Herramienta</span>
+                              )}
+                            </p>
+                            <p className="text-xs text-slate-500 font-mono">Stock actual: <span className="font-bold text-slate-700">{item.current_stock} {item.unit}</span> | Cód: {item.item_code || item.barcode || 'S/C'}</p>
                           </div>
-                        );
-                      })}
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (item.current_stock <= 0) {
+                                const confirm = await useModalStore.getState().showConfirm('Sin Stock', `El artículo "${item.name}" no tiene stock disponible para despachar. ¿Deseas agregarlo de todos modos?`);
+                                if (!confirm) return;
+                              }
+                              setDispatchCartItems(prev => {
+                                const existingIdx = prev.findIndex(i => i.item.id === item.id);
+                                if (existingIdx >= 0) {
+                                  const next = [...prev];
+                                  const currentQty = parseFloat(next[existingIdx].qty) || 1;
+                                  next[existingIdx] = { ...next[existingIdx], qty: String(currentQty + 1) };
+                                  return next;
+                                }
+                                return [...prev, { item, qty: '1' }];
+                              });
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-sm cursor-pointer shrink-0 flex items-center gap-1 ${inCartQty > 0
+                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                              : 'bg-orange-100 text-orange-700 hover:bg-orange-600 hover:text-white'
+                              }`}
+                          >
+                            {inCartQty > 0 ? `✓ En remito (${inCartQty}) +1` : '+ Añadir'}
+                          </button>
+                        </div>
+                      );
+                    })}
                     {dispatchSearch && items?.filter(i => (dispatchFilterToolsOnly ? isToolItem(i) : true) && (i.name.toLowerCase().includes(dispatchSearch.toLowerCase()) || (i.item_code || '').toLowerCase().includes(dispatchSearch.toLowerCase()) || (i.barcode || '').toLowerCase().includes(dispatchSearch.toLowerCase()))).length === 0 && (
                       <div className="p-4 text-center text-slate-500 text-sm">No se encontraron productos.</div>
                     )}

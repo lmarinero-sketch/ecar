@@ -9,9 +9,9 @@ import {
   PanelLeftClose, PanelLeftOpen, Search, ChevronRight, HardHat, Fuel,  Rocket,
   GraduationCap, KeyRound, Save, CheckCircle2, AlertCircle, Banknote,
   Activity, BookOpen, FileText, PieChart, Mail, Building2, Globe, ShieldCheck,
-  Moon, Sun, Wrench, ArrowLeft
+  Moon, Sun, Wrench, ArrowLeft, ClipboardList, Inbox
 } from 'lucide-react';
-import { usePurchaseRequests, useFuelLoads } from '../hooks/useData';
+import { usePurchaseRequests, useFuelLoads, useWeeklyOrderNotes } from '../hooks/useData';
 import type { ModuleId } from '../lib/types';
 import { MODULE_LABELS } from '../lib/types';
 import { TutorialPanel } from './TutorialPanel';
@@ -54,6 +54,8 @@ const iconMap: Record<ModuleId, React.ElementType> = {
   obra_economia: DollarSign,
   obra_documentacion: FolderOpen,
   tools: Wrench,
+  weekly_order_notes: ClipboardList,
+  purchases_inbox: Inbox,
 };
 
 /* ─── Short labels for collapsed tooltips ─── */
@@ -88,6 +90,8 @@ const SHORT_LABELS: Record<ModuleId, string> = {
   obra_economia: 'Gestión Económica',
   obra_documentacion: 'Documentación',
   tools: 'Herramientas',
+  weekly_order_notes: 'Notas de Pedido',
+  purchases_inbox: 'Pedidos',
 };
 
 /* ─── Module accent colors for active indicator ─── */
@@ -121,6 +125,8 @@ const MODULE_ACCENT: Partial<Record<ModuleId, string>> = {
   obra_calidad: 'bg-rose-600',
   obra_economia: 'bg-emerald-600',
   obra_documentacion: 'bg-indigo-600',
+  weekly_order_notes: 'bg-ecar-blue',
+  purchases_inbox: 'bg-ecar-blue',
 };
 
 /* ─── Sidebar sections ─── */
@@ -150,6 +156,7 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
     label: 'Ger. Compras', emoji: '🛒',
     items: [
       { id: 'compras_intro', requires: true },
+      { id: 'purchases_inbox' },
       { id: 'purchases', requires: true },
       { id: 'purchase_orders', requires: true },
       { id: 'payment_orders', requires: true },
@@ -160,6 +167,7 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
     label: 'Ger. Logística', emoji: '',
     items: [
       { id: 'logistics_intro', requires: true },
+      { id: 'weekly_order_notes' },
       { id: 'purchase_requests' },
       { id: 'logistics', requires: true },
       { id: 'fleet', requires: true },
@@ -218,10 +226,12 @@ const MODULE_PARENT_MAP: Partial<Record<ModuleId, { parentId: ModuleId; sectionL
   opportunities: { parentId: 'budget_landing', sectionLabel: 'Ger. Presupuestos' },
   project_budget: { parentId: 'budget_landing', sectionLabel: 'Ger. Presupuestos' },
   wbs: { parentId: 'budget_landing', sectionLabel: 'Ger. Presupuestos' },
+  purchases_inbox: { parentId: 'compras_intro', sectionLabel: 'Ger. Compras' },
   purchases: { parentId: 'compras_intro', sectionLabel: 'Ger. Compras' },
   purchase_orders: { parentId: 'compras_intro', sectionLabel: 'Ger. Compras' },
   payment_orders: { parentId: 'compras_intro', sectionLabel: 'Ger. Compras' },
   supplier_eval: { parentId: 'compras_intro', sectionLabel: 'Ger. Compras' },
+  weekly_order_notes: { parentId: 'logistics_intro', sectionLabel: 'Ger. Logística' },
   purchase_requests: { parentId: 'logistics_intro', sectionLabel: 'Ger. Logística' },
   logistics: { parentId: 'logistics_intro', sectionLabel: 'Ger. Logística' },
   fleet: { parentId: 'logistics_intro', sectionLabel: 'Ger. Logística' },
@@ -284,6 +294,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const { startTour } = useOnboardingStore();
   const { data: purchaseRequests = [] } = usePurchaseRequests();
   const pendingRequests = purchaseRequests.filter(r => r.status === 'pending').length;
+
+  const { data: weeklyOrderNotes = [] } = useWeeklyOrderNotes();
+  const pendingInboxNotes = weeklyOrderNotes.filter(n => n.status === 'por_revisar').length;
 
   const { data: fuelLoads = [] } = useFuelLoads();
   const unseenFuelReqs = fuelLoads.filter(l => l.workflow_status === 'requested' && !seenFuelRequests.includes(l.id)).length;
@@ -479,7 +492,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                         expanded={expanded}
                         onSelect={handleSelect}
                         delay={idx * 20}
-                        badgeCount={item.id === 'purchase_requests' ? pendingRequests : item.id === 'fuel' ? unseenFuelReqs : 0}
+                        badgeCount={item.id === 'purchase_requests' ? pendingRequests : item.id === 'purchases_inbox' ? pendingInboxNotes : item.id === 'fuel' ? unseenFuelReqs : 0}
                       />
                     ))}
                   </div>

@@ -4,7 +4,7 @@ import {
   FileText, Target, CheckCircle2, ArrowRight, ShieldAlert, Truck,
   Wrench, HelpCircle, Layers, DollarSign, FileSignature,
   ClipboardCheck, ChevronDown, ChevronUp, Package, Clock, ShieldCheck,
-  AlertTriangle, BookOpen, Banknote, Rocket, CheckSquare, Wallet, PackageCheck, Fuel
+  AlertTriangle, BookOpen, Banknote, Rocket, CheckSquare, Wallet, PackageCheck, Fuel, ClipboardList, Inbox
 } from 'lucide-react';
 import { useAppStore } from '../store/useStore';
 import {
@@ -57,6 +57,7 @@ const GERENCIA_DATA: Record<GerenciaKey, GerenciaConfig> = {
       { step: '5', title: 'Evaluación de Proveedor', desc: 'Calificación trimestral en calidad, plazos, precio y cumplimiento fiscal.', role: 'Comité de Calidad', icon: ClipboardCheck, color: 'bg-amber-100 text-amber-700' },
     ],
     tools: [
+      { id: 'purchases_inbox', title: 'Pedidos (Bandeja Unificada)', desc: 'Revisión ítem por ítem de Notas Semanales de Logística y faltantes de Obra con presupuestos adjuntos.', icon: Inbox, gradient: 'from-slate-800 to-ecar-blue' },
       { id: 'purchases', title: 'Compras & Registro de Facturas', desc: 'Carga de comprobantes, Libro IVA compras y vinculación con remitos.', icon: ShoppingCart, gradient: 'from-ecar-blue to-ecar-blue' },
       { id: 'purchase_orders', title: 'Órdenes de Compra (OC / OT)', desc: 'Emisión formal, firmas de aprobación por montos y trazabilidad de ítems.', icon: FileSignature, gradient: 'from-indigo-600 to-purple-600' },
       { id: 'supplier_eval', title: 'Evaluación de Proveedores', desc: 'Ranking de proveedores, incidencias, tiempos de entrega y nómina autorizada.', icon: ClipboardCheck, gradient: 'from-emerald-600 to-teal-600' },
@@ -92,6 +93,7 @@ const GERENCIA_DATA: Record<GerenciaKey, GerenciaConfig> = {
       { step: '5', title: 'Flota, Mantenimiento & QR', desc: 'Escaneo de QR vehicular, carga de Km, validez VTV, combustible y talleres.', role: 'Chofer / Taller', icon: Wrench, color: 'bg-purple-100 text-purple-700' },
     ],
     tools: [
+      { id: 'weekly_order_notes', title: 'Notas de Pedido Semanales', desc: 'Carga semanal de materiales, insumos y servicios con presupuestos adjuntos hacia Compras.', icon: ClipboardList, gradient: 'from-slate-800 to-ecar-blue' },
       { id: 'fleet', title: 'Flota y Maquinaria', desc: 'Unidades operativas, alertas de mantenimiento, seguro/VTV y partes QR.', icon: Truck, gradient: 'from-blue-600 to-indigo-600' },
       { id: 'fuel', title: 'Combustible y Lubricantes', desc: 'Registro de cargas, batanes, tickets térmicos 58mm y validación.', icon: Fuel, gradient: 'from-sky-600 to-blue-700' },
       { id: 'inventory', title: 'Inventario y Pañol (Kardex)', desc: 'Stock físico, descuento automático, estanterías A–E y herramientas.', icon: Package, gradient: 'from-slate-700 to-slate-900' },

@@ -710,4 +710,32 @@ export const TUTORIAL_CONTENT: Record<ModuleId, TutorialEntry> = {
       'Si una herramienta sufre desperfectos, registralo en la devolución para gestionar su service.',
     ],
   },
+  weekly_order_notes: {
+    title: 'Notas de Pedido Semanales',
+    description: 'Carga consolidada semanal de materiales, insumos, herramientas y servicios desde Logística hacia Compras con presupuestos adjuntos por ítem.',
+    steps: [
+      'Creá una Nueva Nota Semanal completando Obra/Sector, semana, solicitante y destino.',
+      'Cargá los ítems con cantidades, precios de referencia, prioridad y motivo.',
+      'Adjuntá uno o más presupuestos de proveedores (PDF, imagen o Excel) en cada ítem.',
+      'Enviá la nota a Compras y consultá luego el Resultado de la nota con lo aprobado o rechazado.',
+    ],
+    tips: [
+      'Podés guardar borradores parciales antes de enviar a Compras.',
+      'Los valores originales solicitados siempre se preservan para comparar contra los ajustes de Compras.',
+    ],
+  },
+  purchases_inbox: {
+    title: 'Pedidos — Bandeja Unificada de Compras',
+    description: 'Centraliza las Notas de Pedido Semanales de Logística y los faltantes derivados de Pedidos de Obra para revisión ítem por ítem.',
+    steps: [
+      'Filtrá por estado (Por revisar, En revisión, Cerrados) o por origen (Nota Semanal / Pedido de Obra).',
+      'Abrí un pedido para revisar cada ítem y previsualizar o descargar los presupuestos adjuntos.',
+      'Ajustá cantidad o precio si es necesario y aprobá o rechazá cada ítem (rechazar exige motivo).',
+      'Cerrá la revisión para generar automáticamente la Orden de Compra borrador con los ítems aprobados.',
+    ],
+    tips: [
+      'Usá "Aprobar todos los pendientes" para agilizar notas completas sin observaciones.',
+      'El sistema resguarda el valor original solicitado por Logística para auditoría.',
+    ],
+  },
 };

@@ -44,6 +44,8 @@ import { GerenciaLandingModule } from './components/GerenciaLandingModule';
 import { OpportunitiesModule } from './components/OpportunitiesModule';
 import { NonConformitiesModule } from './components/NonConformitiesModule';
 import { PurchaseOrdersModule } from './components/PurchaseOrdersModule';
+import { WeeklyOrderNotesModule } from './components/WeeklyOrderNotesModule';
+import { PurchasesInboxModule } from './components/PurchasesInboxModule';
 import { SupplierEvalModule } from './components/SupplierEvalModule';
 import { PaymentOrdersTab } from './components/purchases/PaymentOrdersTab';
 import { GuideModule } from './components/GuideModule';
@@ -181,6 +183,8 @@ function AppContent() {
       case 'tools': return <InventoryModule initialTab="tools" />;
       case 'monthly_report': return <MonthlyReportModule />;
       case 'purchase_requests': return <PurchaseRequestsModule />;
+      case 'weekly_order_notes': return <WeeklyOrderNotesModule onNavigate={(m) => setActiveModule(m as any)} />;
+      case 'purchases_inbox': return <PurchasesInboxModule onNavigate={(m) => setActiveModule(m as any)} />;
       case 'logistics': return <LogisticsModule />;
       case 'fleet': return <FleetModule />;
       case 'fuel': return <FuelModule />;

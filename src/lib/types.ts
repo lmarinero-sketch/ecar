@@ -1723,6 +1723,8 @@ export const ALL_MODULES = [
   'obra_economia',
   'obra_documentacion',
   'tools',
+  'weekly_order_notes',
+  'purchases_inbox',
 ] as const;
 
 export type ModuleId = typeof ALL_MODULES[number];
@@ -1781,6 +1783,90 @@ export const MODULE_LABELS: Record<ModuleId, string> = {
   obra_economia: '5. Gestión Económica',
   obra_documentacion: '6. Documentación y Comunicación',
   tools: 'Herramientas & Préstamos de Pañol',
+  weekly_order_notes: 'Notas de Pedido Semanales',
+  purchases_inbox: 'Pedidos (Bandeja Compras)',
+};
+
+export type WeeklyOrderNoteStatus =
+  | 'borrador'
+  | 'por_revisar'
+  | 'en_revision'
+  | 'aprobada'
+  | 'parcial'
+  | 'devuelta';
+
+export type WeeklyOrderNoteOrigin = 'nota_semanal' | 'pedido_obra';
+export type WeeklyOrderNoteItemType = 'insumo' | 'material' | 'herramienta' | 'servicio';
+export type WeeklyOrderNoteItemPriority = 'normal' | 'alta' | 'urgente';
+export type WeeklyOrderNoteItemDecision = 'pendiente' | 'aprobado' | 'rechazado';
+
+export type WeeklyOrderNoteQuote = {
+  id: string;
+  note_id: string;
+  item_id: string;
+  file_name: string;
+  file_url: string;
+  storage_path: string;
+  mime_type: string | null;
+  file_size: number | null;
+  supplier_name: string | null;
+  quoted_amount: number | null;
+  uploaded_by: string | null;
+  created_at: string;
+};
+
+export type WeeklyOrderNoteItem = {
+  id: string;
+  note_id: string;
+  line_number: number;
+  inventory_item_id: string | null;
+  description: string;
+  measure: string | null;
+  item_type: WeeklyOrderNoteItemType;
+  requested_qty: number;
+  unit: string;
+  requested_unit_price: number;
+  priority: WeeklyOrderNoteItemPriority;
+  reason: string | null;
+  logistics_notes: string | null;
+  decision: WeeklyOrderNoteItemDecision;
+  approved_qty: number | null;
+  approved_unit_price: number | null;
+  has_changes: boolean;
+  purchase_notes: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  created_at: string;
+  updated_at: string;
+  quotes?: WeeklyOrderNoteQuote[];
+};
+
+export type WeeklyOrderNote = {
+  id: string;
+  tenant_id: string;
+  code: string;
+  origin_type: WeeklyOrderNoteOrigin;
+  source_request_id: string | null;
+  project_id: string | null;
+  sector_label: string;
+  week_from: string | null;
+  week_to: string | null;
+  order_date: string;
+  requester_name: string;
+  foreman_name: string | null;
+  destination: string;
+  status: WeeklyOrderNoteStatus;
+  notes: string | null;
+  sent_at: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  closed_at: string | null;
+  generated_po_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  project?: Project | null;
+  items?: WeeklyOrderNoteItem[];
 };
 
 

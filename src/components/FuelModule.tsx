@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { Fuel, Plus, Truck, BarChart3, FileCheck, Droplets, Calendar, X, Check, Pencil, ClipboardCheck, Camera, PieChart, Info, Download, Trash2, Users, DollarSign, TrendingUp, Image as ImageIcon, Search, Eye, Gauge, Sliders, ArrowUpRight, ArrowDownLeft, HardHat, Zap, Clock, AlertTriangle, ChevronDown, ChevronUp, Printer } from 'lucide-react';
+import { Fuel, Plus, Truck, BarChart3, FileCheck, Droplets, Calendar, X, Check, Pencil, ClipboardCheck, Camera, PieChart, Info, Download, Trash2, Users, DollarSign, TrendingUp, Image as ImageIcon, Search, Eye, Gauge, Sliders, ArrowUpRight, ArrowDownLeft, HardHat, Zap, Clock, AlertTriangle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Printer } from 'lucide-react';
 import { XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, LineChart, Line } from 'recharts';
 import { useFuelVehicles, useFuelLoads, useCreateFuelLoad, useUpdateFuelLoad, useDeleteFuelLoad, useFuelBatanMovements, useCreateFuelBatanMovement, useProjects, useVehicleDailyReports } from '../hooks/useData';
 import { useAuth } from '../contexts/AuthContext';
@@ -53,17 +53,23 @@ export const FuelModule: React.FC = () => {
   const createBatan = useCreateFuelBatanMovement();
 
   const now = new Date();
-  const currentMonth = MONTHS_ES[now.getMonth()];
+  const currentMonthIdx = now.getMonth();
+  const currentMonth = MONTHS_ES[currentMonthIdx];
   const currentYear = now.getFullYear();
+  const currentMonthKey = `${currentYear}-${String(currentMonthIdx + 1).padStart(2, '0')}`;
 
-  // Period filter mode: 'current' | 'last_month' | 'global'
-  const [periodMode, setPeriodMode] = useState<'current' | 'last_month' | 'global'>('current');
-
-  const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const lastMonthName = MONTHS_ES[lastMonthDate.getMonth()];
+  const lastMonthDate = new Date(currentYear, currentMonthIdx - 1, 1);
+  const lastMonthIdx = lastMonthDate.getMonth();
+  const lastMonthName = MONTHS_ES[lastMonthIdx];
   const lastMonthYear = lastMonthDate.getFullYear();
+  const lastMonthKey = `${lastMonthYear}-${String(lastMonthIdx + 1).padStart(2, '0')}`;
 
-  // Helper to extract clean year and month from any load record
+  // Selector mensual completo: 'YYYY-MM' (cualquier mes/año) o 'global'
+  const [selectedPeriodKey, setSelectedPeriodKey] = useState<string>(currentMonthKey);
+  const [showMonthPicker, setShowMonthPicker] = useState(false);
+  const [pickerYear, setPickerYear] = useState<number>(currentYear);
+
+  // Helper to extract clean year, month name, month index and YYYY-MM key from any load record
   const getLoadPeriod = useCallback((l: FuelLoad) => {
     if (l.load_date) {
       const parts = l.load_date.split('-');
@@ -71,31 +77,86 @@ export const FuelModule: React.FC = () => {
         const y = parseInt(parts[0], 10);
         const mIdx = parseInt(parts[1], 10) - 1;
         if (!isNaN(y) && !isNaN(mIdx) && mIdx >= 0 && mIdx < 12) {
-          return { year: y, month: MONTHS_ES[mIdx], monthIndex: mIdx };
+          return {
+            year: y,
+            month: MONTHS_ES[mIdx],
+            monthIndex: mIdx,
+            key: `${y}-${String(mIdx + 1).padStart(2, '0')}`,
+          };
         }
       }
     }
     const mIdx = l.month ? MONTHS_ES.indexOf(l.month) : -1;
+    const resolvedIdx = mIdx >= 0 ? mIdx : currentMonthIdx;
+    const resolvedYear = l.year || currentYear;
     return {
-      year: l.year || currentYear,
-      month: l.month || currentMonth,
-      monthIndex: mIdx >= 0 ? mIdx : now.getMonth()
+      year: resolvedYear,
+      month: l.month || MONTHS_ES[resolvedIdx],
+      monthIndex: resolvedIdx,
+      key: `${resolvedYear}-${String(resolvedIdx + 1).padStart(2, '0')}`,
     };
-  }, [currentMonth, currentYear, now]);
+  }, [currentMonthIdx, currentYear]);
 
-  // Loads filtered by active period mode
-  const periodLoads = useMemo(() => {
-    return loads.filter(l => {
+  // Conteo de cargas por mes YYYY-MM y años disponibles para el selector de cada mes
+  const { loadsCountByMonth, availableYears } = useMemo(() => {
+    const counts: Record<string, number> = {};
+    const years = new Set<number>([currentYear, currentYear - 1]);
+    loads.forEach(l => {
       const p = getLoadPeriod(l);
-      if (periodMode === 'current') {
-        return p.year === currentYear && p.month === currentMonth;
-      }
-      if (periodMode === 'last_month') {
-        return p.year === lastMonthYear && p.month === lastMonthName;
-      }
-      return true; // 'global'
+      counts[p.key] = (counts[p.key] || 0) + 1;
+      years.add(p.year);
     });
-  }, [loads, periodMode, currentYear, currentMonth, lastMonthYear, lastMonthName, getLoadPeriod]);
+    batanMovements.forEach(m => {
+      if (m.movement_date && m.movement_date.length >= 7) {
+        const y = parseInt(m.movement_date.slice(0, 4), 10);
+        if (!isNaN(y)) years.add(y);
+      }
+    });
+    return {
+      loadsCountByMonth: counts,
+      availableYears: Array.from(years).sort((a, b) => b - a),
+    };
+  }, [loads, batanMovements, currentYear, getLoadPeriod]);
+
+  const activePeriodInfo = useMemo(() => {
+    if (selectedPeriodKey === 'global') {
+      return {
+        isGlobal: true,
+        key: 'global',
+        year: null as number | null,
+        monthIndex: null as number | null,
+        monthName: null as string | null,
+        label: 'Histórico Global',
+      };
+    }
+    const [yStr, mStr] = selectedPeriodKey.split('-');
+    const y = parseInt(yStr, 10) || currentYear;
+    const mIdx = Math.max(0, Math.min(11, (parseInt(mStr, 10) || 1) - 1));
+    const mName = MONTHS_ES[mIdx];
+    return {
+      isGlobal: false,
+      key: `${y}-${String(mIdx + 1).padStart(2, '0')}`,
+      year: y,
+      monthIndex: mIdx,
+      monthName: mName,
+      label: y === currentYear ? mName : `${mName} ${y}`,
+    };
+  }, [selectedPeriodKey, currentYear]);
+
+  const stepSelectedMonth = (delta: number) => {
+    const baseYear = activePeriodInfo.year ?? currentYear;
+    const baseMonth = activePeriodInfo.monthIndex ?? currentMonthIdx;
+    const d = new Date(baseYear, baseMonth + delta, 1);
+    const nextKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    setSelectedPeriodKey(nextKey);
+    setPickerYear(d.getFullYear());
+  };
+
+  // Loads filtered by active period
+  const periodLoads = useMemo(() => {
+    if (selectedPeriodKey === 'global') return loads;
+    return loads.filter(l => getLoadPeriod(l).key === selectedPeriodKey);
+  }, [loads, selectedPeriodKey, getLoadPeriod]);
 
   // Breakdown of loads in the selected period (BT-001 is the 200L diesel cistern; BT-002 is nafta for small tools)
   const fleetLoads = useMemo(() => periodLoads.filter(l => l.vehicle_code !== 'BT-001'), [periodLoads]);
@@ -217,6 +278,14 @@ export const FuelModule: React.FC = () => {
     }
   }, [tab, unseenRequestsCount, pendingRequestsIds, seenFuelRequests, markFuelRequestsSeen]);
 
+  const periodBatanMovements = useMemo(() => {
+    if (selectedPeriodKey === 'global') return enrichedBatanMovements;
+    return enrichedBatanMovements.filter(m => {
+      if (m.movement_date && m.movement_date.startsWith(selectedPeriodKey)) return true;
+      return false;
+    });
+  }, [enrichedBatanMovements, selectedPeriodKey]);
+
   const tabs: { id: Tab; label: string; icon: React.ElementType; badge?: number }[] = [
     { id: 'requests', label: 'Autorizaciones', icon: ClipboardCheck, badge: unseenRequestsCount },
     { id: 'loads', label: 'Cargas Realizadas', icon: Fuel },
@@ -227,15 +296,22 @@ export const FuelModule: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Cabecera Clínica Compacta con Selector de Período Integrado */}
-      <div className="clinical-module-header flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      {showMonthPicker && (
+        <div
+          className="fixed inset-0 z-30"
+          onClick={() => setShowMonthPicker(false)}
+        />
+      )}
+
+      {/* Cabecera Clínica Compacta con Selector Mensual Completo (Cualquier Mes / Año + Histórico) */}
+      <div className="clinical-module-header flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-40">
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <h3 className="font-bold text-lg text-slate-900 flex items-center gap-2">
               <Fuel size={20} className="text-ecar-blue" /> Control de Combustible
             </h3>
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 tabular-nums">
-              {periodLoads.length} cargas en período
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-ecar-blue border border-blue-200 tabular-nums">
+              {activePeriodInfo.label} · {periodLoads.length} {periodLoads.length === 1 ? 'carga' : 'cargas'}
             </span>
           </div>
           <p className="text-slate-500 text-xs mt-0.5">
@@ -244,34 +320,201 @@ export const FuelModule: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex bg-slate-100 rounded-lg p-1 border border-slate-200">
+          {/* Navegador Mes a Mes + Selector Desplegable de los 12 Meses */}
+          <div className="relative flex items-center bg-slate-100 rounded-lg p-1 border border-slate-200 gap-0.5">
             <button
               type="button"
-              onClick={() => setPeriodMode('current')}
-              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                periodMode === 'current' ? 'bg-white text-ecar-blue shadow-xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
+              onClick={() => stepSelectedMonth(-1)}
+              className="p-1.5 rounded-md text-slate-600 hover:text-slate-900 hover:bg-white transition-colors cursor-pointer"
+              title="Mes anterior"
             >
-              {currentMonth}
+              <ChevronLeft size={14} />
             </button>
+
             <button
               type="button"
-              onClick={() => setPeriodMode('last_month')}
-              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                periodMode === 'last_month' ? 'bg-white text-ecar-blue shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              onClick={() => {
+                setPickerYear(activePeriodInfo.year ?? currentYear);
+                setShowMonthPicker(v => !v);
+              }}
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                !activePeriodInfo.isGlobal
+                  ? 'bg-white text-ecar-blue shadow-xs'
+                  : 'text-slate-700 hover:bg-white/70'
               }`}
+              title="Seleccionar cualquier mes y año"
             >
-              {lastMonthName}
+              <Calendar size={13} className="text-ecar-blue" />
+              <span>
+                {activePeriodInfo.isGlobal
+                  ? 'Elegir Mes...'
+                  : `${activePeriodInfo.monthName} ${activePeriodInfo.year}`}
+              </span>
+              <ChevronDown size={13} className={`transition-transform ${showMonthPicker ? 'rotate-180' : ''}`} />
             </button>
+
             <button
               type="button"
-              onClick={() => setPeriodMode('global')}
+              onClick={() => stepSelectedMonth(1)}
+              disabled={!activePeriodInfo.isGlobal && selectedPeriodKey >= currentMonthKey}
+              className="p-1.5 rounded-md text-slate-600 hover:text-slate-900 hover:bg-white disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              title="Mes siguiente"
+            >
+              <ChevronRight size={14} />
+            </button>
+
+            <div className="w-px h-4 bg-slate-300/80 mx-0.5" />
+
+            {selectedPeriodKey !== currentMonthKey && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPeriodKey(currentMonthKey);
+                  setShowMonthPicker(false);
+                }}
+                className="px-2.5 py-1.5 rounded-md text-xs font-semibold text-slate-600 hover:text-ecar-blue hover:bg-white transition-all cursor-pointer"
+                title={`Volver a ${currentMonth} ${currentYear}`}
+              >
+                {currentMonth}
+              </button>
+            )}
+
+            {selectedPeriodKey === currentMonthKey && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPeriodKey(lastMonthKey);
+                  setShowMonthPicker(false);
+                }}
+                className="px-2.5 py-1.5 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-white transition-all cursor-pointer"
+              >
+                {lastMonthName}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedPeriodKey('global');
+                setShowMonthPicker(false);
+              }}
               className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                periodMode === 'global' ? 'bg-white text-ecar-blue shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                activePeriodInfo.isGlobal
+                  ? 'bg-white text-ecar-blue shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
               }`}
             >
               Histórico Global
             </button>
+
+            {/* Popover Grilla de los 12 Meses + Selector de Año */}
+            {showMonthPicker && (
+              <div
+                onClick={e => e.stopPropagation()}
+                className="absolute right-0 top-full mt-2 w-72 bg-white rounded-xl border border-slate-200 shadow-xl p-3.5 z-50 space-y-3"
+              >
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                  <button
+                    type="button"
+                    onClick={() => setPickerYear(y => y - 1)}
+                    className="p-1 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer"
+                    title="Año anterior"
+                  >
+                    <ChevronLeft size={15} />
+                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-slate-500">Año:</span>
+                    <select
+                      value={pickerYear}
+                      onChange={e => setPickerYear(Number(e.target.value))}
+                      className="text-sm font-black text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-2 py-0.5 cursor-pointer focus:outline-none"
+                    >
+                      {Array.from(new Set([...availableYears, pickerYear]))
+                        .sort((a, b) => b - a)
+                        .map(y => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={pickerYear >= currentYear}
+                    onClick={() => setPickerYear(y => y + 1)}
+                    className="p-1 rounded-lg hover:bg-slate-100 text-slate-600 disabled:opacity-30 cursor-pointer"
+                    title="Año siguiente"
+                  >
+                    <ChevronRight size={15} />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {MONTHS_ES.map((mName, mIdx) => {
+                    const key = `${pickerYear}-${String(mIdx + 1).padStart(2, '0')}`;
+                    const isSelected = selectedPeriodKey === key;
+                    const isFuture = pickerYear === currentYear && mIdx > currentMonthIdx;
+                    const count = loadsCountByMonth[key] || 0;
+
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        disabled={isFuture}
+                        onClick={() => {
+                          setSelectedPeriodKey(key);
+                          setShowMonthPicker(false);
+                        }}
+                        className={`px-2 py-2 rounded-lg text-xs font-semibold transition-all flex flex-col items-center justify-center gap-0.5 border cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                          isSelected
+                            ? 'bg-ecar-blue text-white border-ecar-blue shadow-xs'
+                            : count > 0
+                            ? 'bg-slate-50 text-slate-800 border-slate-200 hover:border-ecar-blue hover:bg-blue-50/50'
+                            : 'bg-white text-slate-500 border-slate-100 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span>{mName.slice(0, 3)}</span>
+                        <span
+                          className={`text-[10px] font-mono tabular-nums ${
+                            isSelected
+                              ? 'text-blue-100'
+                              : count > 0
+                              ? 'text-ecar-blue font-bold'
+                              : 'text-slate-300'
+                          }`}
+                        >
+                          {count > 0 ? `${count} carg.` : '—'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedPeriodKey(currentMonthKey);
+                      setPickerYear(currentYear);
+                      setShowMonthPicker(false);
+                    }}
+                    className="text-[11px] font-bold text-ecar-blue hover:underline cursor-pointer"
+                  >
+                    Ir a {currentMonth} {currentYear}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedPeriodKey('global');
+                      setShowMonthPicker(false);
+                    }}
+                    className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                  >
+                    Ver Histórico Global
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -298,7 +541,7 @@ export const FuelModule: React.FC = () => {
                 {totalInvoicedAmount > 0 ? fmtCurrency(totalInvoicedAmount) : 'Sin compras'}
               </p>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                {periodMode === 'current' ? `En ${currentMonth}` : periodMode === 'last_month' ? `En ${lastMonthName}` : 'Acumulado histórico'}
+                {activePeriodInfo.isGlobal ? 'Acumulado histórico' : `En ${activePeriodInfo.monthName} ${activePeriodInfo.year}`}
               </p>
             </div>
 
@@ -338,9 +581,29 @@ export const FuelModule: React.FC = () => {
 
           {/* Content */}
           {tab === 'requests' && <RequestsTab loads={loads} vehicles={vehicles} updateLoad={updateLoad} createLoad={createLoad} projects={projects} createBatan={createBatan} />}
-          {tab === 'loads' && <LoadsTab loads={loads} vehicles={vehicles} projects={projects} showForm={showForm} setShowForm={setShowForm} createLoad={createLoad} createBatan={createBatan} batanBalance={currentBatanStock} />}
-          {tab === 'dashboard' && <FleetDashboardTab loads={loads} vehicles={vehicles} dailyReports={dailyReports} />}
-          {tab === 'batan' && <BatanTab movements={enrichedBatanMovements} vehicles={vehicles} createBatan={createBatan} currentStock={currentBatanStock} />}
+          {tab === 'loads' && (
+            <LoadsTab
+              loads={loads}
+              vehicles={vehicles}
+              projects={projects}
+              showForm={showForm}
+              setShowForm={setShowForm}
+              createLoad={createLoad}
+              createBatan={createBatan}
+              batanBalance={currentBatanStock}
+              activePeriod={activePeriodInfo}
+            />
+          )}
+          {tab === 'dashboard' && (
+            <FleetDashboardTab
+              loads={periodLoads}
+              allLoads={loads}
+              vehicles={vehicles}
+              dailyReports={dailyReports}
+              activePeriodKey={selectedPeriodKey}
+            />
+          )}
+          {tab === 'batan' && <BatanTab movements={periodBatanMovements} vehicles={vehicles} createBatan={createBatan} currentStock={currentBatanStock} />}
           {tab === 'fleet' && <FleetTab vehicles={vehicles} />}
         </div>
       </div>
@@ -359,18 +622,30 @@ const LoadsTab: React.FC<{
   createLoad: any; 
   createBatan: any;
   batanBalance?: number;
-}> = ({ loads, vehicles, projects, showForm, setShowForm, createLoad, createBatan, batanBalance = 200 }) => {
+  activePeriod?: { isGlobal: boolean; year: number | null; monthName: string | null; key: string };
+}> = ({ loads, vehicles, projects, showForm, setShowForm, createLoad, createBatan, batanBalance = 200, activePeriod }) => {
   const { user, isAdmin, profile } = useAuth();
   const [viewingTicket, setViewingTicket] = useState<string | null>(null);
   const [showScannerModal, setShowScannerModal] = useState(false);
   const [autoUpdateBatan, setAutoUpdateBatan] = useState(true);
 
-  // Search & Filter state for global historical lookup
+  // Search & Filter state synced with top period selector
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterMonth, setFilterMonth] = useState<string>('all');
-  const [filterYear, setFilterYear] = useState<string>('all');
+  const [filterMonth, setFilterMonth] = useState<string>(() => activePeriod?.monthName || 'all');
+  const [filterYear, setFilterYear] = useState<string>(() => (activePeriod?.year ? String(activePeriod.year) : 'all'));
   const [filterStation, setFilterStation] = useState<string>('all');
   const [filterVehicle, setFilterVehicle] = useState<string>('all');
+
+  useEffect(() => {
+    if (!activePeriod) return;
+    if (activePeriod.isGlobal) {
+      setFilterMonth('all');
+      setFilterYear('all');
+    } else {
+      setFilterMonth(activePeriod.monthName || 'all');
+      setFilterYear(activePeriod.year ? String(activePeriod.year) : 'all');
+    }
+  }, [activePeriod?.key]);
 
   const [form, setForm] = useState<Partial<FuelLoad> & { fuel_source?: 'station' | 'batan'; custom_station?: string }>(() => {
     const d = new Date();
@@ -2843,20 +3118,31 @@ const RequestsTab: React.FC<{ loads: FuelLoad[]; vehicles: FuelVehicle[]; update
 };
 
 /* ── Fleet Dashboard & Analytics Tab ── */
-const FleetDashboardTab: React.FC<{ loads: FuelLoad[]; vehicles: FuelVehicle[]; dailyReports?: VehicleDailyReport[] }> = ({ loads, vehicles, dailyReports = [] }) => {
+const FleetDashboardTab: React.FC<{
+  loads: FuelLoad[];
+  allLoads?: FuelLoad[];
+  vehicles: FuelVehicle[];
+  dailyReports?: VehicleDailyReport[];
+  activePeriodKey?: string;
+}> = ({ loads, allLoads, vehicles, dailyReports = [], activePeriodKey }) => {
   const [selectedVehicle, setSelectedVehicle] = useState<string>('');
   const [metricView, setMetricView] = useState<'amount' | 'liters'>('amount');
-  
+
+  const sourceAllLoads = allLoads || loads;
   const completedLoads = useMemo(() => loads.filter(l => l.workflow_status === 'completed' || !l.workflow_status), [loads]);
+  const allCompletedLoads = useMemo(
+    () => sourceAllLoads.filter(l => l.workflow_status === 'completed' || !l.workflow_status),
+    [sourceAllLoads]
+  );
 
   // Precio de referencia de reposición de combustible Batán (promedio ponderado compras BT-001 o $2.470/L)
   const batanReferencePrice = useMemo(() => {
-    const batanPurchases = loads.filter(l => l.vehicle_code === 'BT-001' && (l.total_amount || 0) > 0 && (l.liters || 0) > 0);
+    const batanPurchases = sourceAllLoads.filter(l => l.vehicle_code === 'BT-001' && (l.total_amount || 0) > 0 && (l.liters || 0) > 0);
     if (batanPurchases.length === 0) return 2470;
     const totL = batanPurchases.reduce((s, p) => s + (p.liters || 0), 0);
     const totA = batanPurchases.reduce((s, p) => s + (p.total_amount || 0), 0);
     return totL > 0 ? totA / totL : 2470;
-  }, [loads]);
+  }, [sourceAllLoads]);
 
   const getLoadCost = useCallback((l: FuelLoad) => {
     if (l.total_amount && l.total_amount > 0) return l.total_amount;
@@ -2922,30 +3208,61 @@ const FleetDashboardTab: React.FC<{ loads: FuelLoad[]; vehicles: FuelVehicle[]; 
     }).sort((a, b) => (b.liters || 0) - (a.liters || 0));
   }, [vehicles, completedLoads, dailyReports, getLoadCost, batanReferencePrice]);
 
-  // Períodos mensuales dinámicos para Rendimiento por Máquina (Mes actual + 5 meses previos)
+  // Períodos mensuales completos para Rendimiento por Máquina (24 meses + cualquier mes histórico con cargas)
   const availableMonths = useMemo(() => {
-    const result: { key: string; label: string; year: number; monthIndex: number; isCurrent: boolean }[] = [];
+    const map = new Map<string, { key: string; label: string; year: number; monthIndex: number; isCurrent: boolean }>();
     const now = new Date();
-    for (let i = 0; i < 6; i++) {
+    const curKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    for (let i = 0; i < 24; i++) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       const y = d.getFullYear();
       const m = d.getMonth();
       const key = `${y}-${String(m + 1).padStart(2, '0')}`;
       const name = MONTHS_ES[m];
-      const isCurrent = i === 0;
-      result.push({
+      const isCurrent = key === curKey;
+      map.set(key, {
         key,
-        label: isCurrent ? `${name} (parcial)` : `${name} ${y}`,
+        label: isCurrent ? `${name} ${y} (actual)` : `${name} ${y}`,
         year: y,
         monthIndex: m,
-        isCurrent
+        isCurrent,
       });
     }
-    return result;
-  }, []);
 
-  const [selectedMonthKey, setSelectedMonthKey] = useState<string>(availableMonths[0]?.key || '2026-10');
+    allCompletedLoads.forEach(l => {
+      if (l.load_date && l.load_date.length >= 7) {
+        const y = parseInt(l.load_date.slice(0, 4), 10);
+        const m = parseInt(l.load_date.slice(5, 7), 10) - 1;
+        if (!isNaN(y) && !isNaN(m) && m >= 0 && m < 12) {
+          const key = `${y}-${String(m + 1).padStart(2, '0')}`;
+          if (!map.has(key)) {
+            map.set(key, {
+              key,
+              label: `${MONTHS_ES[m]} ${y}`,
+              year: y,
+              monthIndex: m,
+              isCurrent: key === curKey,
+            });
+          }
+        }
+      }
+    });
+
+    return Array.from(map.values()).sort((a, b) => b.key.localeCompare(a.key));
+  }, [allCompletedLoads]);
+
+  const [selectedMonthKey, setSelectedMonthKey] = useState<string>(
+    activePeriodKey && activePeriodKey !== 'global' ? activePeriodKey : availableMonths[0]?.key || '2026-12'
+  );
   const [expandedMachineCode, setExpandedMachineCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activePeriodKey && activePeriodKey !== 'global') {
+      setSelectedMonthKey(activePeriodKey);
+      setExpandedMachineCode(null);
+    }
+  }, [activePeriodKey]);
 
   const selectedPeriodObj = useMemo(() => {
     return availableMonths.find(m => m.key === selectedMonthKey) || availableMonths[0];
@@ -2961,7 +3278,7 @@ const FleetDashboardTab: React.FC<{ loads: FuelLoad[]; vehicles: FuelVehicle[]; 
 
     return machines.map(m => {
       // Cargas de la máquina en el mes seleccionado
-      const mLoads = completedLoads.filter(l => {
+      const mLoads = allCompletedLoads.filter(l => {
         const isMatch = l.vehicle_code === m.code || l.vehicle_id === m.id;
         if (!isMatch) return false;
         if (l.load_date?.startsWith(selectedMonthKey)) return true;
@@ -3105,7 +3422,7 @@ const FleetDashboardTab: React.FC<{ loads: FuelLoad[]; vehicles: FuelVehicle[]; 
       if (!a.hasActivity && b.hasActivity) return 1;
       return (b.liters || 0) - (a.liters || 0);
     });
-  }, [vehicles, completedLoads, dailyReports, selectedMonthKey, getLoadCost, batanReferencePrice]);
+  }, [vehicles, allCompletedLoads, dailyReports, selectedMonthKey, getLoadCost, batanReferencePrice]);
 
   // Resumen global del mes seleccionado para las 4 tarjetas KPI
   const monthlySummary = useMemo(() => {
@@ -3358,25 +3675,23 @@ const FleetDashboardTab: React.FC<{ loads: FuelLoad[]; vehicles: FuelVehicle[]; 
             </div>
 
             <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-between lg:justify-end">
-              {/* Period Selector Buttons */}
-              <div className="flex bg-white/90 p-1 rounded-xl border border-amber-200 shadow-xs gap-1 overflow-x-auto">
-                {availableMonths.slice(0, 4).map(m => (
-                  <button
-                    key={m.key}
-                    type="button"
-                    onClick={() => {
-                      setSelectedMonthKey(m.key);
-                      setExpandedMachineCode(null);
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-                      selectedMonthKey === m.key
-                        ? 'bg-amber-500 text-white shadow-xs'
-                        : 'text-gray-600 hover:text-gray-900 hover:bg-amber-100/60'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
+              {/* Period Selector (Todos los meses disponibles) */}
+              <div className="flex items-center bg-white p-1 rounded-xl border border-amber-200 shadow-xs gap-1">
+                <Calendar size={14} className="text-amber-600 ml-2 shrink-0" />
+                <select
+                  value={selectedMonthKey}
+                  onChange={e => {
+                    setSelectedMonthKey(e.target.value);
+                    setExpandedMachineCode(null);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-800 bg-transparent focus:outline-none cursor-pointer"
+                >
+                  {availableMonths.map(m => (
+                    <option key={m.key} value={m.key}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <button
