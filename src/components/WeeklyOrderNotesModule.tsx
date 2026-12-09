@@ -209,6 +209,10 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
   // Inline OC viewer modal
   const [activePOModal, setActivePOModal] = useState<PurchaseOrder | null>(null);
 
+  // Optional stock catalog picker modal (never auto-opens)
+  const [showStockPicker, setShowStockPicker] = useState(false);
+  const [stockSearch, setStockSearch] = useState('');
+
   // Clinical inline toast notification
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const toast = useMemo(
@@ -531,25 +535,37 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
   };
 
   const handleDescriptionChange = (idx: number, val: string) => {
-    const matched = inventoryItems.find(
-      it => it.name.toLowerCase() === val.trim().toLowerCase()
-    );
-    if (matched) {
-      updateRow(idx, {
-        description: matched.name,
-        inventory_item_id: matched.id,
-        measure: matched.measure || '',
-        unit: matched.unit || 'u',
-        requested_unit_price: Number(matched.unit_cost) || 0,
-        item_type: matched.is_tool
-          ? 'herramienta'
-          : matched.category === 'material'
-            ? 'material'
-            : 'insumo',
-      });
-    } else {
-      updateRow(idx, { description: val, inventory_item_id: null });
-    }
+    updateRow(idx, { description: val, inventory_item_id: null });
+  };
+
+  const handleAddFromStock = (it: (typeof inventoryItems)[number]) => {
+    const newRow: DraftRow = {
+      id: `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      inventory_item_id: it.id,
+      description: it.name,
+      measure: it.measure || '',
+      item_type: it.is_tool
+        ? 'herramienta'
+        : it.category === 'material'
+          ? 'material'
+          : 'insumo',
+      requested_qty: 1,
+      unit: it.unit || 'u',
+      requested_unit_price: Number(it.unit_cost) || 0,
+      priority: 'normal',
+      reason: 'Bajo stock',
+      logistics_notes: '',
+      quotes: [],
+    };
+    setRows(prev => {
+      if (prev.length === 1 && !prev[0].description.trim()) {
+        return [newRow];
+      }
+      return [...prev, newRow];
+    });
+    setShowStockPicker(false);
+    setStockSearch('');
+    toast.success(`Ítem "${it.name}" agregado desde Pañol.`);
   };
 
   const removeRow = (idx: number) => {
@@ -771,22 +787,27 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
                 Cantidades estimadas para toda la semana. Con el clip adjuntás uno o más presupuestos de proveedor por ítem (PDF, imagen, Excel).
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setRows(prev => [...prev, createEmptyRow()])}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-slate-800 text-xs font-bold hover:bg-slate-50 transition-colors shrink-0"
-            >
-              <Plus size={14} /> Agregar ítem
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setStockSearch('');
+                  setShowStockPicker(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs font-semibold hover:bg-slate-100 transition-colors"
+                title="Opcional: buscar un artículo existente en Pañol"
+              >
+                <Package size={14} /> Desde stock Pañol
+              </button>
+              <button
+                type="button"
+                onClick={() => setRows(prev => [...prev, createEmptyRow()])}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-slate-800 text-xs font-bold hover:bg-slate-50 transition-colors"
+              >
+                <Plus size={14} /> Agregar ítem
+              </button>
+            </div>
           </div>
-
-          <datalist id="ecar-inventory-catalog">
-            {inventoryItems.slice(0, 600).map(it => (
-              <option key={it.id} value={it.name}>
-                {it.measure ? `${it.measure} · ${it.unit}` : it.unit}
-              </option>
-            ))}
-          </datalist>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[1180px]">
@@ -819,10 +840,10 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
                       <td className="py-2 px-2">
                         <input
                           type="text"
-                          list="ecar-inventory-catalog"
+                          autoComplete="off"
                           value={row.description}
                           onChange={e => handleDescriptionChange(idx, e.target.value)}
-                          placeholder="Ej. ELECTRODOS 7018 Y 7013"
+                          placeholder="Escribir producto, insumo, repuesto o servicio..."
                           className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-ecar-blue/30 focus:border-ecar-blue"
                         />
                       </td>
@@ -1136,6 +1157,82 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
                     </button>
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Optional Stock Catalog Picker Modal */}
+        {showStockPicker && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+            onClick={() => setShowStockPicker(false)}
+          >
+            <div
+              className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-lg overflow-hidden"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Package size={15} className="text-ecar-blue" /> Agregar desde stock Pañol
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Opcional: seleccioná un artículo existente para precargar medida, unidad y costo de referencia.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowStockPicker(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="p-4 border-b border-slate-100">
+                <div className="relative">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    autoFocus
+                    value={stockSearch}
+                    onChange={e => setStockSearch(e.target.value)}
+                    placeholder="Buscar por nombre, medida o código..."
+                    className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-ecar-blue/30"
+                  />
+                </div>
+              </div>
+
+              <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                {inventoryItems
+                  .filter(it => {
+                    const q = stockSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return `${it.name} ${it.measure || ''} ${it.item_code || ''}`
+                      .toLowerCase()
+                      .includes(q);
+                  })
+                  .slice(0, 40)
+                  .map(it => (
+                    <button
+                      key={it.id}
+                      type="button"
+                      onClick={() => handleAddFromStock(it)}
+                      className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center justify-between gap-3 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 truncate">{it.name}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {it.measure ? `${it.measure} · ` : ''}
+                          Stock actual: {it.current_stock} {it.unit}
+                        </div>
+                      </div>
+                      <span className="text-xs font-semibold text-ecar-blue tabular-nums shrink-0">
+                        {formatARS(Number(it.unit_cost) || 0)}
+                      </span>
+                    </button>
+                  ))}
               </div>
             </div>
           </div>
