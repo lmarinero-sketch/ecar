@@ -1267,6 +1267,7 @@ export type PurchaseOrder = {
   tenant_id: string;
   po_number: string;
   request_id: string | null;
+  weekly_order_note_id?: string | null;
   project_id: string | null;
   supplier_id: string | null;
   supplier_name: string;
@@ -1836,6 +1837,10 @@ export type WeeklyOrderNoteItem = {
   purchase_notes: string | null;
   decided_by: string | null;
   decided_at: string | null;
+  assigned_supplier_id?: string | null;
+  assigned_supplier_name?: string | null;
+  purchase_order_id?: string | null;
+  purchase_order_number?: string | null;
   created_at: string;
   updated_at: string;
   quotes?: WeeklyOrderNoteQuote[];
@@ -1862,11 +1867,16 @@ export type WeeklyOrderNote = {
   reviewed_at: string | null;
   closed_at: string | null;
   generated_po_id: string | null;
+  delivery_date?: string | null;
+  delivery_location?: string | null;
+  payment_condition?: string | null;
+  supplier_notes?: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
   project?: Project | null;
   items?: WeeklyOrderNoteItem[];
+  purchase_orders?: PurchaseOrder[];
 };
 
 

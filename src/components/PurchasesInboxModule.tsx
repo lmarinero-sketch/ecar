@@ -14,15 +14,24 @@ import {
   ArrowRight,
   CheckCheck,
   AlertCircle,
+  FileSignature,
+  FileDown,
+  Save,
+  Send,
+  Building2,
 } from 'lucide-react';
 import {
   useWeeklyOrderNotes,
   useDecideOrderNoteItem,
   useApproveAllPendingNoteItems,
   useFinalizeOrderNoteReview,
+  useSaveOrderNotePODraft,
+  useEmitOrderNotePurchaseOrders,
+  useSuppliers,
 } from '../hooks/useData';
 import { useAuth } from '../contexts/AuthContext';
 import type {
+  PurchaseOrder,
   WeeklyOrderNote,
   WeeklyOrderNoteItem,
   WeeklyOrderNoteOrigin,
@@ -30,6 +39,8 @@ import type {
   WeeklyOrderNoteStatus,
 } from '../lib/types';
 import { ClinicalPagination } from './common/ClinicalPagination';
+import { PurchaseOrderDetailModal } from './common/PurchaseOrderDetailModal';
+import { exportPurchaseOrderPdf } from '../lib/orderPdfExport';
 
 interface PurchasesInboxModuleProps {
   onNavigate?: (moduleId: string) => void;
@@ -40,6 +51,22 @@ type LocalItemEdit = {
   approvedUnitPrice: number;
   purchaseNotes: string;
 };
+
+type SupplierAssignment = {
+  supplierId: string;
+  supplierName: string;
+  customMode: boolean;
+};
+
+const PAYMENT_CONDITIONS = [
+  'Cuenta corriente 30 días',
+  'Cuenta corriente 15 días',
+  'Cuenta corriente 60 días',
+  'Contado / Transferencia',
+  'Cheque 30 días',
+  'Cheque 30/60 días',
+  'A convenir',
+];
 
 const STATUS_META: Record<WeeklyOrderNoteStatus, { label: string; badgeClass: string }> = {
   borrador: { label: 'Borrador', badgeClass: 'bg-slate-100 text-slate-600 border-slate-200' },
@@ -92,15 +119,24 @@ function isPdfQuote(q: WeeklyOrderNoteQuote): boolean {
   return mime === 'application/pdf' || name.endsWith('.pdf');
 }
 
+function hasEmittedPOs(note: WeeklyOrderNote): boolean {
+  const pos = note.purchase_orders || [];
+  return pos.some(po => po.status !== 'borrador' && po.supplier_name !== 'A Definir');
+}
+
 export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNavigate }) => {
-  const { profile } = useAuth();
+  const { profile, hasModule } = useAuth();
   const { data: allNotes = [], isLoading } = useWeeklyOrderNotes();
+  const { data: suppliers = [] } = useSuppliers();
 
   const decideItem = useDecideOrderNoteItem();
   const approveAllPending = useApproveAllPendingNoteItems();
   const finalizeReview = useFinalizeOrderNoteReview();
+  const savePODraft = useSaveOrderNotePODraft();
+  const emitPOs = useEmitOrderNotePurchaseOrders();
 
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const [subStep, setSubStep] = useState<'review' | 'generate_oc'>('review');
 
   // Inbox filters
   const [statusTab, setStatusTab] = useState<'all' | 'por_revisar' | 'en_revision' | 'cerrados'>('all');
@@ -108,14 +144,25 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
-  // Local edits per item inside Review view
+  // Local edits per item inside Paso 03 (Review view)
   const [itemEdits, setItemEdits] = useState<Record<string, LocalItemEdit>>({});
   const [missingReasonItemId, setMissingReasonItemId] = useState<string | null>(null);
   const notesInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
+  // Paso 04 (Generate OC) state
+  const [supplierAssignments, setSupplierAssignments] = useState<Record<string, SupplierAssignment>>({});
+  const [bulkSupplierId, setBulkSupplierId] = useState('');
+  const [deliveryDate, setDeliveryDate] = useState('');
+  const [deliveryLocation, setDeliveryLocation] = useState('Pañol Central');
+  const [paymentCondition, setPaymentCondition] = useState('Cuenta corriente 30 días');
+  const [supplierNotes, setSupplierNotes] = useState('');
+
   // Quote viewer modal
   const [viewerItem, setViewerItem] = useState<WeeklyOrderNoteItem | null>(null);
   const [selectedQuoteId, setSelectedQuoteId] = useState<string | null>(null);
+
+  // Inline OC detail modal
+  const [activePOModal, setActivePOModal] = useState<PurchaseOrder | null>(null);
 
   // Clinical inline toast notification
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -202,6 +249,31 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
     return filteredNotes.slice(start, start + 50);
   }, [filteredNotes, page]);
 
+  const initStep04State = (note: WeeklyOrderNote) => {
+    const approved = (note.items || []).filter(i => i.decision === 'aprobado');
+    const nextAssignments: Record<string, SupplierAssignment> = {};
+    for (const it of approved) {
+      const preId = it.assigned_supplier_id || '';
+      const preName = it.assigned_supplier_name || '';
+      // If item has a single quote with a supplier_name and no supplier assigned yet, prefill hint
+      const quoteHintName = !preName ? it.quotes?.[0]?.supplier_name || '' : '';
+      const matchedSup = quoteHintName
+        ? suppliers.find(s => s.name.toLowerCase() === quoteHintName.trim().toLowerCase())
+        : null;
+      nextAssignments[it.id] = {
+        supplierId: preId || matchedSup?.id || '',
+        supplierName: preName || matchedSup?.name || quoteHintName || '',
+        customMode: Boolean((preName && !preId) || (quoteHintName && !matchedSup)),
+      };
+    }
+    setSupplierAssignments(nextAssignments);
+    setBulkSupplierId('');
+    setDeliveryDate(note.delivery_date || '');
+    setDeliveryLocation(note.delivery_location || note.destination || 'Pañol Central');
+    setPaymentCondition(note.payment_condition || 'Cuenta corriente 30 días');
+    setSupplierNotes(note.supplier_notes || '');
+  };
+
   const openNoteReview = (note: WeeklyOrderNote) => {
     const initial: Record<string, LocalItemEdit> = {};
     (note.items || []).forEach(it => {
@@ -214,6 +286,12 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
     setItemEdits(initial);
     setMissingReasonItemId(null);
     setSelectedNoteId(note.id);
+    setSubStep('review');
+  };
+
+  const openStep04 = (note: WeeklyOrderNote) => {
+    initStep04State(note);
+    setSubStep('generate_oc');
   };
 
   const updateItemEdit = (itemId: string, patch: Partial<LocalItemEdit>) => {
@@ -294,29 +372,101 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
     }
   };
 
-  const handleFinalizeReview = async () => {
+  const handleCloseAllRejected = async () => {
     if (!selectedNote) return;
-    const items = selectedNote.items || [];
-    const pendingCount = items.filter(i => i.decision === 'pendiente').length;
-    if (pendingCount > 0) {
-      toast.error(`Quedan ${pendingCount} ítems pendientes por decidir.`);
+    try {
+      await finalizeReview.mutateAsync({
+        note: selectedNote,
+        reviewedBy: profile?.full_name || profile?.email || 'Compras',
+      });
+      toast.success('Nota cerrada y devuelta a Logística con los motivos de rechazo.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Error al cerrar revisión');
+    }
+  };
+
+  const handleBulkAssignSupplier = (supId: string) => {
+    setBulkSupplierId(supId);
+    if (!supId || !selectedNote) return;
+    const sup = suppliers.find(s => s.id === supId);
+    if (!sup) return;
+    const approved = (selectedNote.items || []).filter(i => i.decision === 'aprobado');
+    setSupplierAssignments(prev => {
+      const next = { ...prev };
+      approved.forEach(it => {
+        next[it.id] = { supplierId: sup.id, supplierName: sup.name, customMode: false };
+      });
+      return next;
+    });
+  };
+
+  const handleSavePODraft = async () => {
+    if (!selectedNote) return;
+    const approved = (selectedNote.items || []).filter(i => i.decision === 'aprobado');
+    try {
+      await savePODraft.mutateAsync({
+        noteId: selectedNote.id,
+        deliveryDate: deliveryDate || null,
+        deliveryLocation,
+        paymentCondition,
+        supplierNotes,
+        assignments: approved.map(it => {
+          const a = supplierAssignments[it.id];
+          return {
+            itemId: it.id,
+            supplierId: a?.supplierId || null,
+            supplierName: a?.supplierName || '',
+          };
+        }),
+      });
+      toast.success('Borrador de Orden de Compra guardado.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Error al guardar borrador');
+    }
+  };
+
+  const handleEmitPOs = async () => {
+    if (!selectedNote) return;
+    const approved = (selectedNote.items || []).filter(i => i.decision === 'aprobado');
+    if (approved.length === 0) {
+      toast.error('No hay ítems aprobados para emitir.');
+      return;
+    }
+    const missingSup = approved.filter(it => !(supplierAssignments[it.id]?.supplierName || '').trim());
+    if (missingSup.length > 0) {
+      toast.error(`Falta asignar proveedor a ${missingSup.length} ítem(s).`);
+      return;
+    }
+    if (!deliveryDate) {
+      toast.error('Ingresá la fecha de entrega antes de emitir.');
       return;
     }
 
     try {
-      const res = await finalizeReview.mutateAsync({
+      const res = await emitPOs.mutateAsync({
         note: selectedNote,
-        reviewedBy: profile?.full_name || profile?.email || 'Compras',
+        deliveryDate,
+        deliveryLocation,
+        paymentCondition,
+        supplierNotes,
+        emittedBy: profile?.full_name || profile?.email || 'Compras',
+        assignments: approved.map(it => {
+          const a = supplierAssignments[it.id];
+          return {
+            item: it,
+            supplierId: a?.supplierId || null,
+            supplierName: a?.supplierName || '',
+          };
+        }),
       });
-      if (res.generatedPoId) {
-        toast.success(
-          `Revisión cerrada (${STATUS_META[res.finalStatus].label}). Se generó la Orden de Compra borrador OC-${selectedNote.code}.`
-        );
-      } else {
-        toast.success(`Revisión cerrada como ${STATUS_META[res.finalStatus].label}.`);
-      }
+      toast.success(
+        res.createdPOs.length === 1
+          ? `Orden de Compra ${res.createdPOs[0].po_number} emitida y enviada a Logística.`
+          : `Se emitieron ${res.createdPOs.length} Órdenes de Compra (una por proveedor) y se enviaron a Logística.`
+      );
+      setSubStep('review');
     } catch (err: any) {
-      toast.error(err?.message || 'Error al cerrar revisión');
+      toast.error(err?.message || 'Error al emitir las Órdenes de Compra');
     }
   };
 
@@ -351,9 +501,529 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
     </div>
   ) : null;
 
-  // ==================== VIEW: ITEM-BY-ITEM REVIEW (PASO 03) ====================
+  const activeQuote =
+    viewerItem?.quotes?.find(q => q.id === selectedQuoteId) || viewerItem?.quotes?.[0] || null;
+
+  const quoteViewerModal =
+    viewerItem && activeQuote ? (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-slate-900 truncate">
+                Presupuestos adjuntos — {viewerItem.description}
+              </h3>
+              <p className="text-xs text-slate-500">
+                {viewerItem.quotes?.length || 0} archivo(s) cargado(s) por Logística
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setViewerItem(null)}
+              className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          {(viewerItem.quotes?.length || 0) > 1 && (
+            <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap gap-2">
+              {viewerItem.quotes!.map((q, i) => (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => setSelectedQuoteId(q.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                    q.id === activeQuote.id
+                      ? 'bg-ecar-blue text-white border-ecar-blue'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  #{i + 1} {q.supplier_name || q.file_name}
+                  {q.quoted_amount != null ? ` (${formatARS(q.quoted_amount)})` : ''}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="px-5 py-3 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3 text-slate-600">
+              <span className="font-semibold text-slate-900 flex items-center gap-1.5">
+                <FileText size={14} className="text-ecar-blue" /> {activeQuote.file_name}
+              </span>
+              {activeQuote.supplier_name && (
+                <span>
+                  Proveedor: <strong className="text-slate-800">{activeQuote.supplier_name}</strong>
+                </span>
+              )}
+              {activeQuote.quoted_amount != null && (
+                <span className="tabular-nums">
+                  Cotizado:{' '}
+                  <strong className="text-ecar-blue">{formatARS(activeQuote.quoted_amount)}</strong>
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <a
+                href={activeQuote.file_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50"
+              >
+                <ExternalLink size={13} /> Abrir en pestaña
+              </a>
+              <a
+                href={activeQuote.file_url}
+                download={activeQuote.file_name}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-ecar-blue text-white font-semibold hover:bg-blue-700"
+              >
+                <Download size={13} /> Descargar
+              </a>
+            </div>
+          </div>
+
+          <div className="flex-1 bg-slate-100 p-4 overflow-auto flex items-center justify-center min-h-[380px]">
+            {isImageQuote(activeQuote) ? (
+              <img
+                src={activeQuote.file_url}
+                alt={activeQuote.file_name}
+                className="max-w-full max-h-[60vh] object-contain rounded-lg shadow-sm bg-white"
+              />
+            ) : isPdfQuote(activeQuote) ? (
+              <iframe
+                src={activeQuote.file_url}
+                title={activeQuote.file_name}
+                className="w-full h-[60vh] rounded-lg border border-slate-200 bg-white"
+              />
+            ) : (
+              <div className="text-center p-8 bg-white rounded-xl border border-slate-200 max-w-md">
+                <FileText size={36} className="mx-auto text-ecar-blue mb-3" />
+                <div className="text-sm font-bold text-slate-900">{activeQuote.file_name}</div>
+                <p className="text-xs text-slate-500 mt-1">
+                  Este formato de archivo no tiene vista previa integrada. Podés descargarlo para revisarlo.
+                </p>
+                <a
+                  href={activeQuote.file_url}
+                  download={activeQuote.file_name}
+                  className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-ecar-blue text-white text-xs font-bold hover:bg-blue-700"
+                >
+                  <Download size={14} /> Descargar archivo
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    ) : null;
+
+  // ==================== VIEW: PASO 04 — GENERAR ORDEN DE COMPRA ====================
+  if (selectedNote && subStep === 'generate_oc') {
+    const approvedItems = (selectedNote.items || []).filter(i => i.decision === 'aprobado');
+    const maxPriority = approvedItems.some(i => i.priority === 'urgente')
+      ? 'Urgente'
+      : approvedItems.some(i => i.priority === 'alta')
+        ? 'Alta'
+        : 'Normal';
+
+    // Live preview grouped by supplier
+    const missingSupplierCount = approvedItems.filter(
+      it => !(supplierAssignments[it.id]?.supplierName || '').trim()
+    ).length;
+
+    const previewGroups = (() => {
+      const map = new Map<string, { supplierName: string; itemsCount: number; total: number }>();
+      for (const it of approvedItems) {
+        const a = supplierAssignments[it.id];
+        const name = (a?.supplierName || '').trim();
+        if (!name) continue;
+        const key = a?.supplierId ? `id:${a.supplierId}` : `name:${name.toLowerCase()}`;
+        const sub =
+          (Number(it.approved_qty ?? it.requested_qty) || 0) *
+          (Number(it.approved_unit_price ?? it.requested_unit_price) || 0);
+        const ex = map.get(key);
+        if (ex) {
+          ex.itemsCount += 1;
+          ex.total += sub;
+        } else {
+          map.set(key, { supplierName: name, itemsCount: 1, total: sub });
+        }
+      }
+      return Array.from(map.values());
+    })();
+
+    const canEmit =
+      approvedItems.length > 0 && missingSupplierCount === 0 && Boolean(deliveryDate) && !emitPOs.isPending;
+
+    const validationHint =
+      missingSupplierCount > 0
+        ? `Falta asignar proveedor a ${missingSupplierCount} ítem(s).`
+        : !deliveryDate
+          ? 'Falta la fecha de entrega.'
+          : `Listo para emitir ${previewGroups.length} Orden${previewGroups.length > 1 ? 'es' : ''} de Compra hacia Logística.`;
+
+    return (
+      <div className="space-y-5">
+        {noticeBanner}
+        {quoteViewerModal}
+
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setSubStep('review')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors"
+          >
+            <ArrowLeft size={14} /> Volver a Revisión por ítem
+          </button>
+          <div className="text-xs text-slate-500">
+            ECAR &rsaquo; Ger. Compras &rsaquo;{' '}
+            <span className="font-semibold text-slate-800">Generar orden de compra</span>
+          </div>
+        </div>
+
+        {/* Dark Banner */}
+        <div className="rounded-xl bg-slate-900 text-white p-6 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-ecar-blue/25 text-sky-200 border border-sky-400/30">
+              Gerencia de Compras · Pedidos &rsaquo; {selectedNote.code}
+            </span>
+            <h1 className="text-2xl font-bold tracking-tight">Generar orden de compra</h1>
+            <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
+              Los ítems aprobados ya están cargados. Compras solo elige proveedor, fecha de entrega y condición de pago, y emite. La OC sale junto con la nota aprobada hacia Logística.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-mono font-bold text-slate-200">
+              {selectedNote.code}
+            </span>
+            <span className="px-3 py-1.5 rounded-full bg-white text-slate-900 text-xs font-bold">
+              Paso 04 · Emisión OC
+            </span>
+          </div>
+        </div>
+
+        {/* Inherited metadata strip */}
+        <div className="bg-white rounded-xl border border-slate-200 px-5 py-3.5 shadow-2xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Heredado de la nota
+            </span>
+            <span>
+              Origen <strong className="font-mono text-slate-900">{selectedNote.code}</strong>
+            </span>
+            <span>
+              Obra / sector <strong className="text-slate-900">{selectedNote.sector_label}</strong>
+            </span>
+            <span>
+              Solicitante <strong className="text-slate-900">{selectedNote.requester_name}</strong>
+            </span>
+            <span>
+              Prioridad <strong className="text-slate-900">{maxPriority}</strong>
+            </span>
+          </div>
+          <div className="text-[11px] text-slate-400">
+            No se vuelve a cargar: número, tipo, proyecto, urgencia y trazabilidad salen solos.
+          </div>
+        </div>
+
+        {/* Section 1: Proveedor por ítem */}
+        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                1 · Proveedor por ítem ({approvedItems.length} aprobados)
+              </h2>
+              <p className="text-xs text-slate-500">
+                Cantidad y precio vienen de la revisión. Si elegís más de un proveedor, se emite una OC por proveedor.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-xs font-semibold text-slate-500">Asignar a todos</span>
+              <select
+                value={bulkSupplierId}
+                onChange={e => handleBulkAssignSupplier(e.target.value)}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-ecar-blue/30 min-w-[200px]"
+              >
+                <option value="">— Elegir proveedor —</option>
+                {suppliers.map(s => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[860px]">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <th className="py-2.5 pl-4 pr-2 w-10">N°</th>
+                  <th className="py-2.5 px-3">Ítem</th>
+                  <th className="py-2.5 px-3 text-right w-24">Cant.</th>
+                  <th className="py-2.5 px-3 text-right w-28">Precio Unit.</th>
+                  <th className="py-2.5 px-3 text-right w-28">Subtotal</th>
+                  <th className="py-2.5 px-3 min-w-[240px]">Proveedor *</th>
+                  <th className="py-2.5 pl-2 pr-4 text-center w-24">Presup.</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {approvedItems.map((it, idx) => {
+                  const qty = Number(it.approved_qty ?? it.requested_qty) || 0;
+                  const price = Number(it.approved_unit_price ?? it.requested_unit_price) || 0;
+                  const sub = qty * price;
+                  const assign = supplierAssignments[it.id] || {
+                    supplierId: '',
+                    supplierName: '',
+                    customMode: false,
+                  };
+                  const quotesCount = it.quotes?.length || 0;
+
+                  return (
+                    <tr key={it.id} className="hover:bg-slate-50/50">
+                      <td className="py-3 pl-4 pr-2 font-mono text-slate-400 font-semibold">
+                        {it.line_number || idx + 1}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-bold text-slate-900">
+                          {it.description}{' '}
+                          {it.measure && <span className="font-normal text-slate-500">{it.measure}</span>}
+                        </div>
+                        {it.purchase_notes && (
+                          <div className="text-[11px] text-slate-500 mt-0.5">{it.purchase_notes}</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right tabular-nums text-slate-700 whitespace-nowrap">
+                        {qty} {it.unit}
+                      </td>
+                      <td className="py-3 px-3 text-right tabular-nums text-slate-700 whitespace-nowrap">
+                        {formatARS(price)}
+                      </td>
+                      <td className="py-3 px-3 text-right tabular-nums font-bold text-slate-900 whitespace-nowrap">
+                        {formatARS(sub)}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="space-y-1.5">
+                          <select
+                            value={assign.customMode ? '__custom__' : assign.supplierId}
+                            onChange={e => {
+                              const val = e.target.value;
+                              if (val === '__custom__') {
+                                setSupplierAssignments(prev => ({
+                                  ...prev,
+                                  [it.id]: { supplierId: '', supplierName: assign.supplierName || '', customMode: true },
+                                }));
+                              } else {
+                                const sup = suppliers.find(s => s.id === val);
+                                setSupplierAssignments(prev => ({
+                                  ...prev,
+                                  [it.id]: {
+                                    supplierId: sup?.id || '',
+                                    supplierName: sup?.name || '',
+                                    customMode: false,
+                                  },
+                                }));
+                              }
+                            }}
+                            className={`w-full px-2.5 py-1.5 rounded-lg border text-xs bg-white focus:outline-none focus:ring-2 focus:ring-ecar-blue/30 ${
+                              !assign.supplierName.trim()
+                                ? 'border-amber-300 bg-amber-50/40'
+                                : 'border-slate-200'
+                            }`}
+                          >
+                            <option value="">— Seleccionar proveedor —</option>
+                            {suppliers.map(s => (
+                              <option key={s.id} value={s.id}>
+                                {s.name}
+                              </option>
+                            ))}
+                            <option value="__custom__">+ Otro proveedor (escribir nombre)</option>
+                          </select>
+                          {assign.customMode && (
+                            <input
+                              type="text"
+                              value={assign.supplierName}
+                              onChange={e =>
+                                setSupplierAssignments(prev => ({
+                                  ...prev,
+                                  [it.id]: {
+                                    supplierId: '',
+                                    supplierName: e.target.value,
+                                    customMode: true,
+                                  },
+                                }))
+                              }
+                              placeholder="Nombre del proveedor..."
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-ecar-blue/30"
+                            />
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 pl-2 pr-4 text-center">
+                        {quotesCount > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => openQuoteViewer(it)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-blue-200 bg-blue-50 text-ecar-blue text-[11px] font-bold hover:bg-blue-100"
+                          >
+                            <Eye size={12} /> {quotesCount}
+                          </button>
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Section 2: Entrega y pago */}
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              2 · Entrega y pago{' '}
+              <span className="font-normal text-slate-500 text-xs">(aplica a todas las OC de esta nota)</span>
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Fecha de entrega *
+              </label>
+              <input
+                type="date"
+                value={deliveryDate}
+                onChange={e => setDeliveryDate(e.target.value)}
+                className={`w-full px-3 py-2 rounded-lg border text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-ecar-blue/30 ${
+                  !deliveryDate ? 'border-amber-400 bg-amber-50/30' : 'border-slate-200'
+                }`}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Lugar de entrega
+              </label>
+              <input
+                type="text"
+                value={deliveryLocation}
+                onChange={e => setDeliveryLocation(e.target.value)}
+                placeholder="Pañol Central / Obra"
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-ecar-blue/30"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Condición de pago
+              </label>
+              <select
+                value={paymentCondition}
+                onChange={e => setPaymentCondition(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-ecar-blue/30"
+              >
+                {PAYMENT_CONDITIONS.map(c => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              Nota para el proveedor <span className="font-normal text-slate-400">(opcional)</span>
+            </label>
+            <input
+              type="text"
+              value={supplierNotes}
+              onChange={e => setSupplierNotes(e.target.value)}
+              placeholder="Horario de recepción, contacto en pañol, etc."
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-ecar-blue/30"
+            />
+          </div>
+        </div>
+
+        {/* Section 3: Se van a emitir */}
+        <div className="space-y-3">
+          <h2 className="text-sm font-bold text-slate-900">
+            3 · Se van a emitir {previewGroups.length > 0 ? `(${previewGroups.length} OC)` : ''}
+          </h2>
+
+          {previewGroups.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {previewGroups.map((g, idx) => {
+                const suffix = previewGroups.length > 1 ? `-${String.fromCharCode(65 + idx)}` : '';
+                const previewCode = `OC-${selectedNote.code}${suffix}`;
+                return (
+                  <div
+                    key={g.supplierName + idx}
+                    className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono text-xs font-bold text-ecar-blue">{previewCode}</div>
+                      <div className="text-sm font-bold text-slate-900 truncate flex items-center gap-1.5 mt-0.5">
+                        <Building2 size={13} className="text-slate-400 shrink-0" />
+                        <span className="truncate">{g.supplierName}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {g.itemsCount} ítem{g.itemsCount !== 1 ? 's' : ''} · {paymentCondition}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-sm font-extrabold text-slate-900 tabular-nums">
+                        {formatARS(g.total)}
+                      </div>
+                      <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                        Emitida
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="bg-white rounded-xl border border-slate-200 px-5 py-4 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className={`text-xs font-medium ${canEmit ? 'text-emerald-700' : 'text-amber-700'}`}>
+              {validationHint}
+            </div>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                disabled={savePODraft.isPending}
+                onClick={handleSavePODraft}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 disabled:opacity-50 transition-colors"
+              >
+                <Save size={14} /> Guardar borrador
+              </button>
+              <button
+                type="button"
+                disabled={!canEmit}
+                onClick={handleEmitPOs}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-ecar-blue text-white text-xs font-bold hover:bg-blue-700 disabled:bg-slate-400 disabled:cursor-not-allowed shadow-xs transition-colors"
+              >
+                <Send size={14} />
+                {emitPOs.isPending ? 'Emitiendo OC...' : 'Emitir OC y enviar a Logística →'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ==================== VIEW: PASO 03 — ITEM-BY-ITEM REVIEW ====================
   if (selectedNote) {
     const items = selectedNote.items || [];
+    const linkedPOs = selectedNote.purchase_orders || [];
+    const emittedPOs = linkedPOs.filter(po => po.status !== 'borrador' && po.supplier_name !== 'A Definir');
+    const noteHasEmittedPOs = emittedPOs.length > 0;
     const isClosed =
       selectedNote.status === 'aprobada' ||
       selectedNote.status === 'parcial' ||
@@ -375,12 +1045,14 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
     }, 0);
 
     const statusInfo = STATUS_META[selectedNote.status] || STATUS_META.por_revisar;
-    const activeQuote =
-      viewerItem?.quotes?.find(q => q.id === selectedQuoteId) || viewerItem?.quotes?.[0] || null;
+    const needsStep04Emission = isClosed && approvedItems.length > 0 && !noteHasEmittedPOs;
 
     return (
       <div className="space-y-5">
         {noticeBanner}
+        {quoteViewerModal}
+        <PurchaseOrderDetailModal po={activePOModal} onClose={() => setActivePOModal(null)} />
+
         <div className="flex items-center justify-between gap-3">
           <button
             type="button"
@@ -456,6 +1128,76 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
             </div>
           </div>
         </div>
+
+        {/* Emitted OCs Inline Strip (when already emitted) */}
+        {noteHasEmittedPOs && (
+          <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
+                <CheckCircle2 size={16} className="text-emerald-600" />
+                Órdenes de Compra emitidas y enviadas a Logística ({emittedPOs.length})
+              </div>
+              {hasModule('purchase_orders') && onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('purchase_orders')}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800 hover:underline"
+                >
+                  Abrir módulo OC/OT <ArrowRight size={13} />
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {emittedPOs.map(po => (
+                <div
+                  key={po.id}
+                  className="bg-white rounded-lg border border-emerald-200/80 px-4 py-3 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="font-mono text-xs font-bold text-ecar-blue">{po.po_number}</div>
+                    <div className="text-xs font-bold text-slate-900 truncate">{po.supplier_name}</div>
+                    <div className="text-[11px] text-slate-500 tabular-nums">
+                      {(po.items || []).length} ítems · {formatARS(po.total_amount)} · Entrega:{' '}
+                      {formatDateAR(po.delivery_date)}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setActivePOModal(po)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50"
+                    >
+                      <Eye size={13} /> Ver OC
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportPurchaseOrderPdf(po)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-ecar-blue text-white text-xs font-bold hover:bg-blue-700"
+                    >
+                      <FileDown size={13} /> PDF
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Legacy/Draft OC pending Paso 04 completion */}
+        {needsStep04Emission && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="text-xs text-amber-900">
+              <strong>Falta emitir la Orden de Compra formal:</strong> los ítems ya fueron aprobados pero aún no tienen proveedor ni fecha de entrega asignados.
+            </div>
+            <button
+              type="button"
+              onClick={() => openStep04(selectedNote)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-ecar-blue text-white text-xs font-bold hover:bg-blue-700 shrink-0 shadow-xs transition-colors"
+            >
+              <FileSignature size={14} /> Completar y emitir OC (Paso 04) →
+            </button>
+          </div>
+        )}
 
         {/* Main Review Card */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
@@ -549,19 +1291,9 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                               {it.priority}
                             </span>
                           )}
-                          {it.decision === 'pendiente' && (
-                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-semibold">
-                              Pendiente
-                            </span>
-                          )}
-                          {it.decision === 'aprobado' && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                              {it.has_changes ? 'Aprobado c/ cambios' : 'Aprobado'}
-                            </span>
-                          )}
-                          {it.decision === 'rechazado' && (
-                            <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">
-                              Rechazado
+                          {it.purchase_order_number && (
+                            <span className="px-1.5 py-0.5 rounded bg-blue-50 text-ecar-blue text-[10px] font-mono font-bold">
+                              {it.purchase_order_number}
                             </span>
                           )}
                         </div>
@@ -690,28 +1422,12 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
           {/* Footer Action Bar */}
           <div className="px-5 py-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             {isClosed ? (
-              <>
-                <div className="flex items-center gap-2 text-xs text-slate-700">
-                  <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                  <span>
-                    Revisión cerrada por <strong>{selectedNote.reviewed_by || 'Compras'}</strong>.{' '}
-                    {selectedNote.generated_po_id && (
-                      <>
-                        Orden de Compra borrador generada: <strong>OC-{selectedNote.code}</strong>.
-                      </>
-                    )}
-                  </span>
-                </div>
-                {selectedNote.generated_po_id && onNavigate && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('purchase_orders')}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-ecar-blue text-white text-xs font-bold hover:bg-blue-700 transition-colors shrink-0"
-                  >
-                    Ir a Órdenes de Compra <ArrowRight size={14} />
-                  </button>
-                )}
-              </>
+              <div className="flex items-center gap-2 text-xs text-slate-700">
+                <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+                <span>
+                  Revisión cerrada por <strong>{selectedNote.reviewed_by || 'Compras'}</strong>.
+                </span>
+              </div>
             ) : (
               <>
                 <div className="text-xs text-slate-600">
@@ -722,144 +1438,41 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                   ítems · Monto aprobado actual:{' '}
                   <strong className="text-emerald-700 tabular-nums">{formatARS(totalApproved)}</strong>
                 </div>
-                <button
-                  type="button"
-                  disabled={pendingItems.length > 0 || finalizeReview.isPending}
-                  onClick={handleFinalizeReview}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-ecar-blue text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-45 disabled:cursor-not-allowed shadow-xs transition-colors shrink-0"
-                >
-                  <CheckCircle2 size={14} />
-                  {finalizeReview.isPending
-                    ? 'Cerrando revisión...'
-                    : 'Cerrar revisión y pasar aprobados a OC'}
-                </button>
+
+                {approvedItems.length > 0 ? (
+                  <button
+                    type="button"
+                    disabled={pendingItems.length > 0}
+                    onClick={() => openStep04(selectedNote)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-ecar-blue text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-45 disabled:cursor-not-allowed shadow-xs transition-colors shrink-0"
+                  >
+                    <FileSignature size={14} />
+                    Continuar a generar OC ({approvedItems.length}) &rarr;
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={pendingItems.length > 0 || finalizeReview.isPending}
+                    onClick={handleCloseAllRejected}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed shadow-xs transition-colors shrink-0"
+                  >
+                    Cerrar y devolver nota a Logística
+                  </button>
+                )}
               </>
             )}
           </div>
         </div>
-
-        {/* Quote Preview Modal */}
-        {viewerItem && activeQuote && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-            <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-slate-900 truncate">
-                    Presupuestos adjuntos — {viewerItem.description}
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    {viewerItem.quotes?.length || 0} archivo(s) cargado(s) por Logística
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setViewerItem(null)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              {/* Quote selector tabs if multiple */}
-              {(viewerItem.quotes?.length || 0) > 1 && (
-                <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap gap-2">
-                  {viewerItem.quotes!.map((q, i) => (
-                    <button
-                      key={q.id}
-                      type="button"
-                      onClick={() => setSelectedQuoteId(q.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-                        q.id === activeQuote.id
-                          ? 'bg-ecar-blue text-white border-ecar-blue'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      #{i + 1} {q.supplier_name || q.file_name}
-                      {q.quoted_amount != null ? ` (${formatARS(q.quoted_amount)})` : ''}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Metadata + actions */}
-              <div className="px-5 py-3 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
-                <div className="flex flex-wrap items-center gap-3 text-slate-600">
-                  <span className="font-semibold text-slate-900 flex items-center gap-1.5">
-                    <FileText size={14} className="text-ecar-blue" /> {activeQuote.file_name}
-                  </span>
-                  {activeQuote.supplier_name && (
-                    <span>
-                      Proveedor: <strong className="text-slate-800">{activeQuote.supplier_name}</strong>
-                    </span>
-                  )}
-                  {activeQuote.quoted_amount != null && (
-                    <span className="tabular-nums">
-                      Cotizado:{' '}
-                      <strong className="text-ecar-blue">{formatARS(activeQuote.quoted_amount)}</strong>
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <a
-                    href={activeQuote.file_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50"
-                  >
-                    <ExternalLink size={13} /> Abrir en pestaña
-                  </a>
-                  <a
-                    href={activeQuote.file_url}
-                    download={activeQuote.file_name}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-ecar-blue text-white font-semibold hover:bg-blue-700"
-                  >
-                    <Download size={13} /> Descargar
-                  </a>
-                </div>
-              </div>
-
-              {/* Preview Area */}
-              <div className="flex-1 bg-slate-100 p-4 overflow-auto flex items-center justify-center min-h-[380px]">
-                {isImageQuote(activeQuote) ? (
-                  <img
-                    src={activeQuote.file_url}
-                    alt={activeQuote.file_name}
-                    className="max-w-full max-h-[60vh] object-contain rounded-lg shadow-sm bg-white"
-                  />
-                ) : isPdfQuote(activeQuote) ? (
-                  <iframe
-                    src={activeQuote.file_url}
-                    title={activeQuote.file_name}
-                    className="w-full h-[60vh] rounded-lg border border-slate-200 bg-white"
-                  />
-                ) : (
-                  <div className="text-center p-8 bg-white rounded-xl border border-slate-200 max-w-md">
-                    <FileText size={36} className="mx-auto text-ecar-blue mb-3" />
-                    <div className="text-sm font-bold text-slate-900">{activeQuote.file_name}</div>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Este formato de archivo no tiene vista previa integrada. Podés descargarlo para revisarlo.
-                    </p>
-                    <a
-                      href={activeQuote.file_url}
-                      download={activeQuote.file_name}
-                      className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-ecar-blue text-white text-xs font-bold hover:bg-blue-700"
-                    >
-                      <Download size={14} /> Descargar archivo
-                    </a>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     );
   }
 
-  // ==================== VIEW: UNIFIED INBOX (PASO 02) ====================
+  // ==================== VIEW: PASO 02 — UNIFIED INBOX ====================
   return (
     <div className="space-y-5">
       {noticeBanner}
+      <PurchaseOrderDetailModal po={activePOModal} onClose={() => setActivePOModal(null)} />
+
       {/* Dark Clinical Banner */}
       <div className="rounded-xl bg-slate-900 text-white p-6 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div className="space-y-1.5">
@@ -870,7 +1483,7 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
             <Inbox size={22} className="text-sky-300" /> Pedidos
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
-            Todo lo que se le solicita a Compras en un solo lugar: notas semanales de Logística y faltantes derivados de Pedidos de Obra. Desde acá se abre, se revisa y se resuelve cada pedido.
+            Todo lo que se le solicita a Compras en un solo lugar: notas semanales de Logística y faltantes derivados de Pedidos de Obra. Desde acá se abre, se revisa y se emite cada orden de compra.
           </p>
         </div>
       </div>
@@ -1033,6 +1646,10 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                   const orig = ORIGIN_META[n.origin_type] || ORIGIN_META.nota_semanal;
                   const isClosed =
                     n.status === 'aprobada' || n.status === 'parcial' || n.status === 'devuelta';
+                  const hasPendingEmission =
+                    isClosed &&
+                    items.some(i => i.decision === 'aprobado') &&
+                    !hasEmittedPOs(n);
 
                   return (
                     <tr key={n.id} className="hover:bg-slate-50/70 transition-colors">
@@ -1075,23 +1692,32 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                         {formatARS(totalEst)}
                       </td>
                       <td className="py-3 px-3">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${st.badgeClass}`}
-                        >
-                          {st.label}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${st.badgeClass}`}
+                          >
+                            {st.label}
+                          </span>
+                          {hasPendingEmission && (
+                            <span className="text-[10px] font-bold text-amber-700">
+                              Falta emitir OC
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => openNoteReview(n)}
                           className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                            isClosed
+                            isClosed && !hasPendingEmission
                               ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                               : 'bg-ecar-blue text-white hover:bg-blue-700 shadow-2xs'
                           }`}
                         >
-                          {isClosed ? (
+                          {hasPendingEmission ? (
+                            <>Emitir OC</>
+                          ) : isClosed ? (
                             <>
                               <Eye size={13} /> Ver
                             </>
@@ -1117,7 +1743,7 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
         />
 
         <div className="px-5 py-3 bg-slate-50/70 border-t border-slate-200 text-[11px] text-slate-500">
-          Desde acá Compras abre cada pedido, ve los presupuestos adjuntos y lo revisa por ítem. Los faltantes que Logística derive desde &ldquo;Pedidos de Obra&rdquo; también caen en esta lista (origen: Pedido de Obra).
+          Desde acá Compras abre cada pedido, ve los presupuestos adjuntos, decide por ítem y emite las Órdenes de Compra (una por proveedor) directamente hacia Logística.
         </div>
       </div>
     </div>

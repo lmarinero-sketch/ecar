@@ -5493,10 +5493,51 @@ export function useWeeklyOrderNotes() {
         .order('created_at', { ascending: false });
       if (error) throw error;
       const notes = (data || []) as WeeklyOrderNote[];
+
+      const noteIds = notes.map(n => n.id);
+      const legacyPoIds = notes.map(n => n.generated_po_id).filter(Boolean) as string[];
+      const poMapByNote = new Map<string, PurchaseOrder[]>();
+
+      if (noteIds.length > 0) {
+        const { data: linkedPos } = await supabase
+          .from('purchase_orders')
+          .select('*, project:projects(id, name), supplier:suppliers(id, name)')
+          .in('weekly_order_note_id', noteIds)
+          .order('created_at', { ascending: true });
+
+        (linkedPos || []).forEach((po: any) => {
+          const nid = po.weekly_order_note_id;
+          if (!nid) return;
+          const arr = poMapByNote.get(nid) || [];
+          arr.push(po as PurchaseOrder);
+          poMapByNote.set(nid, arr);
+        });
+
+        // Fallback for any legacy note linked only via generated_po_id
+        if (legacyPoIds.length > 0) {
+          const existingPoIds = new Set((linkedPos || []).map((p: any) => p.id));
+          const missingIds = legacyPoIds.filter(id => !existingPoIds.has(id));
+          if (missingIds.length > 0) {
+            const { data: fallbackPos } = await supabase
+              .from('purchase_orders')
+              .select('*, project:projects(id, name), supplier:suppliers(id, name)')
+              .in('id', missingIds);
+            (fallbackPos || []).forEach((po: any) => {
+              const owner = notes.find(n => n.generated_po_id === po.id);
+              if (!owner) return;
+              const arr = poMapByNote.get(owner.id) || [];
+              arr.push(po as PurchaseOrder);
+              poMapByNote.set(owner.id, arr);
+            });
+          }
+        }
+      }
+
       notes.forEach(n => {
         if (Array.isArray(n.items)) {
           n.items.sort((a, b) => (a.line_number || 0) - (b.line_number || 0));
         }
+        n.purchase_orders = poMapByNote.get(n.id) || [];
       });
       return notes;
     },
@@ -5905,6 +5946,225 @@ export function useFinalizeOrderNoteReview() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['weekly_order_notes'] });
       qc.invalidateQueries({ queryKey: ['purchase_orders'] });
+    },
+  });
+}
+
+export function useSaveOrderNotePODraft() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (params: {
+      noteId: string;
+      deliveryDate: string | null;
+      deliveryLocation: string;
+      paymentCondition: string;
+      supplierNotes: string;
+      assignments: Array<{
+        itemId: string;
+        supplierId: string | null;
+        supplierName: string;
+      }>;
+    }) => {
+      const now = new Date().toISOString();
+      const { error: noteErr } = await supabase
+        .from('weekly_order_notes')
+        .update({
+          delivery_date: params.deliveryDate || null,
+          delivery_location: params.deliveryLocation.trim() || null,
+          payment_condition: params.paymentCondition.trim() || null,
+          supplier_notes: params.supplierNotes.trim() || null,
+          updated_at: now,
+        })
+        .eq('id', params.noteId);
+      if (noteErr) throw noteErr;
+
+      for (const a of params.assignments) {
+        const { error: itErr } = await supabase
+          .from('weekly_order_note_items')
+          .update({
+            assigned_supplier_id: a.supplierId || null,
+            assigned_supplier_name: a.supplierName.trim() || null,
+            updated_at: now,
+          })
+          .eq('id', a.itemId);
+        if (itErr) throw itErr;
+      }
+      return true;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['weekly_order_notes'] });
+    },
+  });
+}
+
+export function useEmitOrderNotePurchaseOrders() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (params: {
+      note: WeeklyOrderNote;
+      deliveryDate: string;
+      deliveryLocation: string;
+      paymentCondition: string;
+      supplierNotes: string;
+      emittedBy: string;
+      assignments: Array<{
+        item: WeeklyOrderNoteItem;
+        supplierId: string | null;
+        supplierName: string;
+      }>;
+    }) => {
+      const now = new Date().toISOString();
+      const { note, assignments } = params;
+      if (assignments.length === 0) {
+        throw new Error('No hay ítems aprobados para emitir Órdenes de Compra.');
+      }
+
+      // 1. Clean up any legacy placeholder draft OC ("A Definir") attached to this note
+      const placeholderIds = (note.purchase_orders || [])
+        .filter(po => po.status === 'borrador' && (!po.supplier_id || po.supplier_name === 'A Definir'))
+        .map(po => po.id);
+      if (placeholderIds.length > 0) {
+        await supabase.from('purchase_orders').delete().in('id', placeholderIds);
+      }
+
+      // 2. Group approved items by supplier (1 OC per distinct supplier)
+      type SupplierGroup = {
+        key: string;
+        supplierId: string | null;
+        supplierName: string;
+        items: WeeklyOrderNoteItem[];
+      };
+      const groupsMap = new Map<string, SupplierGroup>();
+      for (const a of assignments) {
+        const cleanName = a.supplierName.trim();
+        if (!cleanName) {
+          throw new Error(`Falta asignar proveedor al ítem "${a.item.description}".`);
+        }
+        const key = a.supplierId ? `id:${a.supplierId}` : `name:${cleanName.toLowerCase()}`;
+        const existing = groupsMap.get(key);
+        if (existing) {
+          existing.items.push(a.item);
+        } else {
+          groupsMap.set(key, {
+            key,
+            supplierId: a.supplierId || null,
+            supplierName: cleanName,
+            items: [a.item],
+          });
+        }
+      }
+
+      const groups = Array.from(groupsMap.values());
+      const createdPOs: PurchaseOrder[] = [];
+
+      // 3. Create 1 emitted PurchaseOrder per supplier group & link items
+      for (let idx = 0; idx < groups.length; idx++) {
+        const g = groups[idx];
+        const suffix = groups.length > 1 ? `-${String.fromCharCode(65 + idx)}` : '';
+        const poNumber = `OC-${note.code}${suffix}`;
+
+        const poItems = g.items.map(it => {
+          const q = Number(it.approved_qty ?? it.requested_qty) || 0;
+          const p = Number(it.approved_unit_price ?? it.requested_unit_price) || 0;
+          return {
+            description: it.measure ? `${it.description} (${it.measure})` : it.description,
+            quantity: q,
+            unit: it.unit || 'u',
+            unit_price: p,
+            subtotal: q * p,
+          };
+        });
+        const poTotal = poItems.reduce((s, x) => s + x.subtotal, 0);
+        const orderType: PurchaseOrder['order_type'] = g.items.every(i => i.item_type === 'servicio')
+          ? 'servicio'
+          : 'compra';
+
+        const notesParts = [
+          params.supplierNotes.trim(),
+          `Origen: ${note.code} (${note.sector_label}) · Solicitante: ${note.requester_name}`,
+        ].filter(Boolean);
+
+        const { data: createdPo, error: poErr } = await supabase
+          .from('purchase_orders')
+          .insert({
+            tenant_id: ECAR_TENANT_ID,
+            weekly_order_note_id: note.id,
+            request_id: note.source_request_id || null,
+            project_id: note.project_id || null,
+            supplier_id: g.supplierId,
+            supplier_name: g.supplierName,
+            po_number: poNumber,
+            order_type: orderType,
+            status: 'emitida',
+            approval_status: 'aprobada',
+            approved_by: params.emittedBy,
+            approved_at: now,
+            created_by: params.emittedBy,
+            total_amount: poTotal,
+            payment_condition: params.paymentCondition.trim() || 'Cuenta corriente 30 días',
+            delivery_date: params.deliveryDate || null,
+            delivery_location: params.deliveryLocation.trim() || note.destination || 'Pañol Central',
+            urgency: g.items.some(i => i.priority === 'urgente'),
+            notes: notesParts.join(' | '),
+            items: poItems,
+          })
+          .select('*, project:projects(id, name), supplier:suppliers(id, name)')
+          .single();
+        if (poErr) throw poErr;
+
+        createdPOs.push(createdPo as PurchaseOrder);
+
+        // Link each item in this supplier group to its emitted OC
+        const itemIds = g.items.map(i => i.id);
+        const { error: linkErr } = await supabase
+          .from('weekly_order_note_items')
+          .update({
+            assigned_supplier_id: g.supplierId,
+            assigned_supplier_name: g.supplierName,
+            purchase_order_id: createdPo.id,
+            purchase_order_number: poNumber,
+            updated_at: now,
+          })
+          .in('id', itemIds);
+        if (linkErr) throw linkErr;
+      }
+
+      // 4. Close the weekly order note with final status & delivery/payment metadata
+      const allItems = note.items || [];
+      const rejectedCount = allItems.filter(i => i.decision === 'rechazado').length;
+      const finalStatus: WeeklyOrderNote['status'] = rejectedCount > 0 ? 'parcial' : 'aprobada';
+
+      const { error: updNoteErr } = await supabase
+        .from('weekly_order_notes')
+        .update({
+          status: finalStatus,
+          reviewed_by: params.emittedBy,
+          reviewed_at: note.reviewed_at || now,
+          closed_at: now,
+          generated_po_id: createdPOs[0]?.id || null,
+          delivery_date: params.deliveryDate || null,
+          delivery_location: params.deliveryLocation.trim() || note.destination || 'Pañol Central',
+          payment_condition: params.paymentCondition.trim() || 'Cuenta corriente 30 días',
+          supplier_notes: params.supplierNotes.trim() || null,
+          updated_at: now,
+        })
+        .eq('id', note.id);
+      if (updNoteErr) throw updNoteErr;
+
+      // 5. System coherence: if this note originated from a Pedido de Obra, advance it to 'ordered'
+      if (note.source_request_id) {
+        await supabase
+          .from('purchase_requests')
+          .update({ status: 'ordered' })
+          .eq('id', note.source_request_id);
+      }
+
+      return { finalStatus, createdPOs };
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['weekly_order_notes'] });
+      qc.invalidateQueries({ queryKey: ['purchase_orders'] });
+      qc.invalidateQueries({ queryKey: ['purchase_requests'] });
     },
   });
 }

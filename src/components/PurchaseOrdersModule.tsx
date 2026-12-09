@@ -226,6 +226,11 @@ export const PurchaseOrdersModule: React.FC = () => {
                     {po.urgency && <AlertTriangle size={14} className="text-red-500" />}
                     {po.po_number}
                   </div>
+                  {po.weekly_order_note_id && (
+                    <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-blue-50 text-ecar-blue text-[10px] font-sans font-semibold">
+                      Desde Nota de Pedido
+                    </span>
+                  )}
                 </td>
                 <td className="text-gray-700">{po.supplier_name}</td>
                 <td className="text-xs text-gray-600">{ORDER_TYPES[po.order_type] || po.order_type}</td>

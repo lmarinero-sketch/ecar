@@ -429,7 +429,8 @@ export async function exportPurchaseOrderPdf(po: import('./types').PurchaseOrder
   doc.setFont(FONT, 'normal');
   doc.setFontSize(9);
   doc.setTextColor(COLOR_DARK);
-  doc.text(`Proyecto / Destino: ${(po.project?.name || 'Central').replace(/\n/g, ' - ')}`, 55, y + 36);
+  const destLabel = po.delivery_location || po.project?.name || 'Pañol Central';
+  doc.text(`Entrega / Destino: ${destLabel.replace(/\n/g, ' - ')}`, 55, y + 36);
   doc.text(`Condición Pago: ${po.payment_condition || 'A convenir'}`, 55, y + 50);
 
   doc.text(`Fecha Emisión: ${new Date(po.created_at).toLocaleDateString('es-AR')}`, 320, y + 20);
@@ -471,7 +472,15 @@ export async function exportPurchaseOrderPdf(po: import('./types').PurchaseOrder
   doc.setTextColor(COLOR_NAVY);
   doc.text(`TOTAL OC: $ ${(po.total_amount || 0).toLocaleString('es-AR')}`, 390, finalY + 25);
 
-  drawSignatures(doc, Math.max(finalY + 80, 680), 'Emisor (Compras)', 'Autorización / Gerencia');
+  if (po.notes) {
+    doc.setFont(FONT, 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(COLOR_DARK);
+    const noteLines = doc.splitTextToSize(`Notas: ${po.notes}`, 515);
+    doc.text(noteLines, 40, finalY + 46);
+  }
+
+  drawSignatures(doc, Math.max(finalY + 95, 680), 'Emisor (Compras)', 'Autorización / Gerencia');
   drawFooter(doc);
 
   doc.save(`ECAR_${docCode}.pdf`);

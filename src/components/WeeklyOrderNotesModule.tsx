@@ -18,6 +18,8 @@ import {
   Eye,
   ArrowRight,
   Package,
+  FileSignature,
+  FileDown,
 } from 'lucide-react';
 import {
   useWeeklyOrderNotes,
@@ -32,6 +34,7 @@ import {
 } from '../hooks/useData';
 import { useAuth } from '../contexts/AuthContext';
 import type {
+  PurchaseOrder,
   WeeklyOrderNote,
   WeeklyOrderNoteItem,
   WeeklyOrderNoteItemPriority,
@@ -40,6 +43,8 @@ import type {
   WeeklyOrderNoteStatus,
 } from '../lib/types';
 import { ClinicalPagination } from './common/ClinicalPagination';
+import { PurchaseOrderDetailModal } from './common/PurchaseOrderDetailModal';
+import { exportPurchaseOrderPdf } from '../lib/orderPdfExport';
 
 interface WeeklyOrderNotesModuleProps {
   onNavigate?: (moduleId: string) => void;
@@ -157,7 +162,7 @@ function formatDateAR(iso?: string | null): string {
 export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
   onNavigate,
 }) => {
-  const { profile } = useAuth();
+  const { profile, hasModule } = useAuth();
   const { data: notes = [], isLoading, refetch } = useWeeklyOrderNotes();
   const { data: projects = [] } = useProjects();
   const { data: inventoryItems = [] } = useInventoryItems();
@@ -200,6 +205,9 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
   const [quoteFile, setQuoteFile] = useState<File | null>(null);
   const [quoteSupplier, setQuoteSupplier] = useState('');
   const [quoteAmount, setQuoteAmount] = useState('');
+
+  // Inline OC viewer modal
+  const [activePOModal, setActivePOModal] = useState<PurchaseOrder | null>(null);
 
   // Clinical inline toast notification
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -1136,28 +1144,24 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
     );
   }
 
-  // ==================== VIEW: RESULT (PASO 04) ====================
+  // ==================== VIEW: RESULT (PASO 05) ====================
   if (view === 'result' && activeNote) {
     const items = activeNote.items || [];
     const approvedItems = items.filter(i => i.decision === 'aprobado');
     const changedItems = approvedItems.filter(i => i.has_changes);
     const rejectedItems = items.filter(i => i.decision === 'rechazado');
-    const totalRequested = items.reduce(
-      (s, it) => s + (Number(it.requested_qty) || 0) * (Number(it.requested_unit_price) || 0),
-      0
-    );
-    const totalApproved = approvedItems.reduce(
-      (s, it) =>
-        s +
-        (Number(it.approved_qty ?? it.requested_qty) || 0) *
-          (Number(it.approved_unit_price ?? it.requested_unit_price) || 0),
-      0
-    );
+    const linkedPOs = activeNote.purchase_orders || [];
+    const emittedPOs = linkedPOs.filter(po => po.status !== 'borrador' && po.supplier_name !== 'A Definir');
+    const draftPOs = linkedPOs.filter(po => po.status === 'borrador' || po.supplier_name === 'A Definir');
+    const emittedTotal = emittedPOs.reduce((s, po) => s + (Number(po.total_amount) || 0), 0);
+    const poById = new Map(linkedPOs.map(po => [po.id, po]));
     const statusInfo = STATUS_META[activeNote.status] || STATUS_META.borrador;
 
     return (
       <div className="space-y-5">
         {noticeBanner}
+        <PurchaseOrderDetailModal po={activePOModal} onClose={() => setActivePOModal(null)} />
+
         <div className="flex items-center justify-between gap-3">
           <button
             type="button"
@@ -1179,7 +1183,7 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
             </span>
             <h1 className="text-2xl font-bold tracking-tight">Resultado de la nota</h1>
             <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
-              Logística ve qué se aprobó, qué cambió y por qué se rechazó cada ítem. Lo aprobado pasa a requerimientos / órdenes de compra.
+              Logística recibe la nota aprobada junto con las órdenes de compra emitidas: qué se aprobó, qué cambió, qué se rechazó y a qué OC fue cada ítem.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -1213,35 +1217,101 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Monto Aprobado</div>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Órdenes de Compra</div>
             <div className="mt-1 text-2xl font-extrabold text-slate-900 tabular-nums">
-              {formatARS(totalApproved)}
+              {emittedPOs.length}
             </div>
             <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
-              de {formatARS(totalRequested)} solicitado
+              {emittedPOs.length > 0
+                ? `emitidas por ${formatARS(emittedTotal)}`
+                : draftPOs.length > 0
+                  ? 'en borrador — esperando emisión de Compras'
+                  : 'emitidas por $ 0'}
             </div>
           </div>
         </div>
 
-        {/* Link to generated OC if closed with approvals */}
-        {activeNote.generated_po_id && (
-          <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-xs text-emerald-900">
-              <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+        {/* Emitted OCs Inline Section (visible to Logistics without requiring purchase_orders module access) */}
+        {emittedPOs.length > 0 && (
+          <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
+                <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+                Órdenes de Compra emitidas por Compras ({emittedPOs.length})
+              </div>
+              {hasModule('purchase_orders') && onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('purchase_orders')}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800 hover:underline"
+                >
+                  Ir a Órdenes de Compra <ArrowRight size={13} />
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {emittedPOs.map(po => (
+                <div
+                  key={po.id}
+                  className="bg-white rounded-lg border border-emerald-200/80 px-4 py-3 flex items-center justify-between gap-3 shadow-2xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <FileSignature size={13} className="text-ecar-blue shrink-0" />
+                      <span className="font-mono text-xs font-bold text-ecar-blue">{po.po_number}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                        Emitida
+                      </span>
+                    </div>
+                    <div className="text-xs font-bold text-slate-900 truncate mt-0.5">
+                      {po.supplier_name}
+                    </div>
+                    <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                      {(po.items || []).length} ítem{(po.items || []).length !== 1 ? 's' : ''} ·{' '}
+                      <strong className="text-slate-700">{formatARS(po.total_amount)}</strong> · Entrega:{' '}
+                      {formatDateAR(po.delivery_date)}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setActivePOModal(po)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 transition-colors"
+                    >
+                      <Eye size={13} /> Ver OC
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportPurchaseOrderPdf(po)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-ecar-blue text-white text-xs font-bold hover:bg-blue-700 transition-colors"
+                    >
+                      <FileDown size={13} /> PDF
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Notice if draft OC exists (e.g. awaiting supplier assignment in Compras Paso 04) */}
+        {emittedPOs.length === 0 && draftPOs.length > 0 && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs text-amber-900">
+              <Clock size={16} className="text-amber-600 shrink-0" />
               <span>
-                Los <strong>{approvedItems.length} ítems aprobados</strong> fueron transferidos automáticamente a una{' '}
-                <strong>Orden de Compra borrador (`OC-{activeNote.code}`)</strong> en Gerencia de Compras.
+                Los <strong>{approvedItems.length} ítems aprobados</strong> están pendientes de emisión formal de Orden de Compra por parte de Gerencia de Compras (asignación de proveedor y fecha de entrega).
               </span>
             </div>
-            {onNavigate && (
-              <button
-                type="button"
-                onClick={() => onNavigate('purchase_orders')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 shrink-0 transition-colors"
-              >
-                Ver Órdenes de Compra <ArrowRight size={13} />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setActivePOModal(draftPOs[0])}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-900 text-xs font-bold hover:bg-amber-100 shrink-0 transition-colors"
+            >
+              <Eye size={13} /> Ver borrador
+            </button>
           </div>
         )}
 
@@ -1249,9 +1319,7 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
         <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Resultado por ítem — lo que ve Logística
-              </h2>
+              <h2 className="text-sm font-bold text-slate-900">Resultado por ítem</h2>
               <p className="text-xs text-slate-500">
                 {activeNote.sector_label} · Solicitante: {activeNote.requester_name} · Destino: {activeNote.destination}
               </p>
@@ -1264,7 +1332,7 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[780px]">
+            <table className="w-full text-left border-collapse min-w-[880px]">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   <th className="py-2.5 pl-4 pr-2 w-10">N°</th>
@@ -1272,6 +1340,7 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
                   <th className="py-2.5 px-3">Solicitado</th>
                   <th className="py-2.5 px-3">Aprobado</th>
                   <th className="py-2.5 px-3">Estado</th>
+                  <th className="py-2.5 px-3">OC / Proveedor</th>
                   <th className="py-2.5 px-3">Comentario de Compras</th>
                 </tr>
               </thead>
@@ -1281,6 +1350,7 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
                   const appQty = Number(it.approved_qty ?? it.requested_qty) || 0;
                   const appPrice = Number(it.approved_unit_price ?? it.requested_unit_price) || 0;
                   const appSub = appQty * appPrice;
+                  const matchedPO = it.purchase_order_id ? poById.get(it.purchase_order_id) || null : null;
 
                   return (
                     <tr
@@ -1351,6 +1421,32 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
                             <Clock size={11} /> Pendiente
                           </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {it.purchase_order_number ? (
+                          <div>
+                            {matchedPO ? (
+                              <button
+                                type="button"
+                                onClick={() => setActivePOModal(matchedPO)}
+                                className="font-mono text-[11px] font-bold text-ecar-blue hover:underline"
+                              >
+                                {it.purchase_order_number}
+                              </button>
+                            ) : (
+                              <span className="font-mono text-[11px] font-bold text-ecar-blue">
+                                {it.purchase_order_number}
+                              </span>
+                            )}
+                            {it.assigned_supplier_name && (
+                              <div className="text-[11px] text-slate-600 font-medium">
+                                {it.assigned_supplier_name}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-300">—</span>
                         )}
                       </td>
                       <td className="py-3 px-3 text-slate-600">
