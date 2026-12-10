@@ -78,13 +78,19 @@ export const PurchaseOrderDetailModal: React.FC<PurchaseOrderDetailModalProps> =
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => exportPurchaseOrderPdf(po)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ecar-blue text-white text-xs font-bold hover:bg-blue-700 transition-colors"
-            >
-              <FileDown size={14} /> Descargar PDF
-            </button>
+            {po.status !== 'borrador' && po.supplier_name !== 'A Definir' ? (
+              <button
+                type="button"
+                onClick={() => exportPurchaseOrderPdf(po)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ecar-blue text-white text-xs font-bold hover:bg-blue-700 transition-colors"
+              >
+                <FileDown size={14} /> Descargar PDF
+              </button>
+            ) : (
+              <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-400/30 text-[11px] font-semibold">
+                Pendiente de emisión
+              </span>
+            )}
             <button
               type="button"
               onClick={onClose}

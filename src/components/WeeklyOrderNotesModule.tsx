@@ -1395,20 +1395,11 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
 
         {/* Notice if draft OC exists (e.g. awaiting supplier assignment in Compras Paso 04) */}
         {emittedPOs.length === 0 && draftPOs.length > 0 && (
-          <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-xs text-amber-900">
-              <Clock size={16} className="text-amber-600 shrink-0" />
-              <span>
-                Los <strong>{approvedItems.length} ítems aprobados</strong> están pendientes de emisión formal de Orden de Compra por parte de Gerencia de Compras (asignación de proveedor y fecha de entrega).
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setActivePOModal(draftPOs[0])}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-900 text-xs font-bold hover:bg-amber-100 shrink-0 transition-colors"
-            >
-              <Eye size={13} /> Ver borrador
-            </button>
+          <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-center gap-2.5 text-xs text-amber-900">
+            <Clock size={16} className="text-amber-600 shrink-0" />
+            <span>
+              Los <strong>{approvedItems.length} ítem{approvedItems.length !== 1 ? 's' : ''} aprobado{approvedItems.length !== 1 ? 's' : ''}</strong> están pendientes de emisión formal de Orden de Compra por parte de Gerencia de Compras (asignación de proveedor y fecha de entrega). Apenas Compras la emita, aparecerá aquí lista para ver y descargar en PDF.
+            </span>
           </div>
         )}
 
