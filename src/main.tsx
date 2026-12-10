@@ -7,6 +7,29 @@ import { ProposalModule } from './components/ProposalModule'
 import { CheckInPage } from './components/CheckInPage'
 import { VehicleCheckInPage } from './components/VehicleCheckInPage'
 
+// Force PWA Service Worker to check for updates and reload once when a new version takes control
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  });
+
+  const checkSwUpdate = () => {
+    navigator.serviceWorker.getRegistrations().then((regs) => {
+      regs.forEach((reg) => {
+        reg.update().catch(() => {});
+      });
+    }).catch(() => {});
+  };
+
+  window.addEventListener('load', checkSwUpdate);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkSwUpdate();
+  });
+}
+
 // Wrapper to extract vehicleId from URL params
 function VehicleCheckInWrapper() {
   const { vehicleId } = useParams<{ vehicleId: string }>();
