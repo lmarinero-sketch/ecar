@@ -10,7 +10,7 @@ import { useImplementationStore } from '../store/useImplementationStore';
 import { generateFuelValePdf, printFuelValeTicket58mm } from '../lib/generateFuelValePdf';
 import { FuelTicketScannerModal } from './FuelTicketScannerModal';
 import { isVehicleHoursTracking, formatHourmeter } from '../lib/hourmeter';
-import * as XLSX from 'xlsx';
+import { exportEcarExcel } from '../lib/ecarExcelExport';
 
 const MONTHS_ES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const DAYS_ES = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
@@ -921,11 +921,18 @@ const LoadsTab: React.FC<{
       "Estado": l.validation_status === 'ok' ? 'Validada' : l.validation_status === 'observed' ? 'Observada' : 'Pendiente'
     }));
 
-    const worksheet = XLSX.utils.json_to_sheet(dataToExport);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Cargas");
-    
-    XLSX.writeFile(workbook, `Cargas_Combustible_${new Date().toISOString().split('T')[0]}.xlsx`);
+    void exportEcarExcel({
+      fileName: `Cargas_Combustible_${new Date().toISOString().split('T')[0]}.xlsx`,
+      sheetName: 'Cargas Combustible',
+      title: 'Registro de Cargas de Combustible — ECAR',
+      subtitle: `${dataToExport.length} cargas exportadas`,
+      rows: dataToExport,
+      totalsRow: {
+        'ID / Carga': 'TOTALES',
+        'Litros': filteredLoads.reduce((s, l) => s + (Number(l.liters) || 0), 0),
+        'Importe Total': filteredLoads.reduce((s, l) => s + (Number(l.total_amount) || 0), 0),
+      },
+    });
   };
 
   return (
@@ -3451,10 +3458,13 @@ const FleetDashboardTab: React.FC<{
       'Estado': m.hasActivity ? 'Operativo' : 'Sin cargas ni checklist en el período'
     }));
 
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, `Rendimiento_${selectedMonthKey}`);
-    XLSX.writeFile(wb, `Rendimiento_Maquinaria_${selectedMonthKey}.xlsx`);
+    void exportEcarExcel({
+      fileName: `Rendimiento_Maquinaria_${selectedMonthKey}.xlsx`,
+      sheetName: `Rendimiento ${selectedMonthKey}`,
+      title: `Rendimiento de Maquinaria y Flota — ${monthLabel}`,
+      subtitle: `${data.length} equipos evaluados`,
+      rows: data,
+    });
   };
 
   // Detección de vehículo seleccionado

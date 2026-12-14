@@ -29,7 +29,7 @@ import {
   CartesianGrid,
   Tooltip as RechartsTooltip,
 } from 'recharts';
-import * as XLSX from 'xlsx';
+import { exportEcarExcel } from '../lib/ecarExcelExport';
 import { useAuth } from '../contexts/AuthContext';
 
 const MODULE_LABELS: Record<string, string> = {
@@ -434,10 +434,13 @@ export const UserActivityModule: React.FC = () => {
         : 0,
       Detalle: l.details?.text || l.details?.reason || l.details?.path || '—',
     }));
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Actividad_Usuarios');
-    XLSX.writeFile(wb, `ECAR_Actividad_Usuarios_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    void exportEcarExcel({
+      fileName: `ECAR_Actividad_Usuarios_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheetName: 'Actividad Usuarios',
+      title: 'Auditoría de Actividad de Usuarios — ECAR',
+      subtitle: `${rows.length} eventos registrados`,
+      rows,
+    });
   };
 
   if (!isAdmin) {

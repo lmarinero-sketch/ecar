@@ -7,7 +7,7 @@ import {
   TrendingUp, TrendingDown, Download, FileDown, RefreshCw,
   Eye, Truck, Repeat, FileSpreadsheet, Building2, Printer, Shield, SlidersHorizontal, ListFilter, ArrowUpDown
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { exportEcarExcel } from '../lib/ecarExcelExport';
 import {
   useInventoryItems, useCreateInventoryItem, useInventoryMovements, usePaginatedInventoryMovements, fetchAllInventoryMovementsForExport, useMovementAuthors,
   useCreateInventoryMovement, useDeleteInventoryMovement, useTransferInventoryStock, useToolAssignments, useCreateToolAssignment,
@@ -1328,10 +1328,13 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
       ...(showPrices ? { 'Costo Unit. ($)': it.unitCost, 'Subtotal ($)': it.subtotal } : {}),
       'Observaciones': group.notes || '—',
     }));
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Detalle_Movimiento');
-    XLSX.writeFile(wb, `Detalle_${group.remitoNumber}.xlsx`);
+    void exportEcarExcel({
+      fileName: `Detalle_${group.remitoNumber}.xlsx`,
+      sheetName: 'Detalle Movimiento',
+      title: `Detalle de Remito ${group.remitoNumber} — Pañol Central`,
+      subtitle: `Obra: ${group.fullProject?.name || 'Sin Obra Asignada'} · Despachó: ${group.created_by || 'Pañol Central'}`,
+      rows,
+    });
   };
 
   const exportMovementsExcel = async () => {
@@ -1382,23 +1385,6 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
         };
       });
 
-      const ws = XLSX.utils.json_to_sheet(data);
-      ws['!cols'] = [
-        { wch: 18 },
-        { wch: 24 },
-        { wch: 30 },
-        { wch: 16 },
-        { wch: 35 },
-        { wch: 12 },
-        { wch: 10 },
-        { wch: 25 },
-        { wch: 25 },
-        { wch: 40 },
-      ];
-
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Kardex_Movimientos');
-
       let filenameSuffix = 'Todas_Las_Obras';
       if (movementFilterProject) {
         if (movementFilterProject === 'none') {
@@ -1410,7 +1396,13 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
       }
 
       const todayStr = new Date().toISOString().split('T')[0];
-      XLSX.writeFile(wb, `Kardex_Movimientos_${filenameSuffix}_${todayStr}.xlsx`);
+      await exportEcarExcel({
+        fileName: `Kardex_Movimientos_${filenameSuffix}_${todayStr}.xlsx`,
+        sheetName: 'Kardex Movimientos',
+        title: 'Kardex de Movimientos de Inventario — Pañol Central',
+        subtitle: `Filtro: ${filenameSuffix.replace(/_/g, ' ')} · ${data.length} movimientos`,
+        rows: data,
+      });
     } catch (err: any) {
       useModalStore.getState().showAlert('Error', err?.message || 'No se pudo exportar el Kardex.');
     } finally {
@@ -1857,19 +1849,32 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ initialTab = '
       'Producto': item.name,
       'Talle / Medida': item.measure || '-',
       'Rubro / Categoría': item.rubro || item.category || '-',
-      'Stock Real': item.current_stock,
-      'Stock Reservado': item.reserved_stock || 0,
-      'Stock Disponible': (item.current_stock || 0) - (item.reserved_stock || 0),
-      'Stock Mínimo': item.min_stock || 0,
-      'Stock Ideal': item.ideal_stock || 0,
-      ...(showPrices ? { 'Último Costo ($)': item.unit_cost || 0 } : {}),
+      'Depósito': item.deposit || '-',
       'Ubicación / Estante': item.shelf_position || item.location || '-',
-      'Unidad': item.unit || 'unidad'
+      'Stock Real': Number(item.current_stock) || 0,
+      'Unidad': item.unit || 'unidad',
+      ...(showPrices
+        ? {
+            'Último Costo ($)': Number(item.unit_cost) || 0,
+            'Total ($)': (Number(item.current_stock) || 0) * (Number(item.unit_cost) || 0),
+          }
+        : {}),
     }));
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Consulta_Stock");
-    XLSX.writeFile(wb, `Consulta_Stock_ECAR_${new Date().toISOString().split('T')[0]}.xlsx`);
+    void exportEcarExcel({
+      fileName: `Consulta_Stock_ECAR_${new Date().toISOString().split('T')[0]}.xlsx`,
+      sheetName: 'Consulta Stock',
+      title: 'Inventario y Stock General — Pañol Central',
+      subtitle: `${data.length} artículos listados`,
+      rows: data,
+      ...(showPrices
+        ? {
+            totalsRow: {
+              'Código Producto': 'TOTAL',
+              'Total ($)': data.reduce((s, r: any) => s + (Number(r['Total ($)']) || 0), 0),
+            },
+          }
+        : {}),
+    });
   };
 
   const lowStockItems = useMemo(() => (items || []).filter(i => i.current_stock <= i.min_stock && i.min_stock > 0), [items]);

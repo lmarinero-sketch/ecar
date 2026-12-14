@@ -10,6 +10,7 @@ import { EmployeeCostPanel } from './EmployeeCostPanel';
 import { EmployeeNovedadesPanel } from './EmployeeNovedadesPanel';
 import { CategoriesPanel } from './CategoriesPanel';
 import { PPEDeliveriesPanel } from './PPEDeliveriesPanel';
+import { exportEcarExcel } from '../lib/ecarExcelExport';
 
 type Tab = 'roster' | 'add' | 'legajo' | 'attendance' | 'novedades' | 'categorias';
 
@@ -43,6 +44,7 @@ export const RrhhModule: React.FC = () => {
   const [editingEmployee, setEditingEmployee] = useState<any>(null);
   const [editForm, setEditForm] = useState<any>({});
   const [showInactive, setShowInactive] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   const handleDeleteEmployee = async (emp: any) => {
     const confirmed = await useModalStore.getState().showConfirm(
@@ -161,6 +163,66 @@ export const RrhhModule: React.FC = () => {
               className={`px-4 py-3 rounded-xl text-xs font-bold border transition-all whitespace-nowrap ${showInactive ? 'bg-red-50 border-red-200 text-red-700' : 'bg-gray-50 border-gray-200 text-gray-500 hover:bg-gray-100'}`}
             >
               {showInactive ? `✕ Ocultar bajas (${inactiveEmployees.length})` : `👤 Ver bajas (${inactiveEmployees.length})`}
+            </button>
+            <button
+              type="button"
+              disabled={exportingExcel || filtered.length === 0}
+              onClick={async () => {
+                setExportingExcel(true);
+                try {
+                  const rows = filtered.map(emp => ({
+                    legajo: emp.legajo || '—',
+                    full_name: emp.full_name || '',
+                    employer_entity: emp.employer_entity || 'ECAR SAS',
+                    cuil: emp.cuil || '—',
+                    dni: emp.dni || '—',
+                    category: emp.category?.name || '—',
+                    project: emp.project?.name || '—',
+                    hire_date: emp.hire_date ? emp.hire_date.split('-').reverse().join('/') : '—',
+                    antiguedad: calcAntiguedad(emp.hire_date),
+                    status: emp.employment_status === 'active' ? 'Activo' : emp.employment_status === 'suspended' ? 'Suspendido' : 'Baja',
+                    bank_name: emp.bank_name || '—',
+                    bank_alias_cbu: emp.bank_alias_cbu || '—',
+                    phone: emp.phone || '—',
+                    modo_liquidacion: emp.modo_liquidacion || '—',
+                    obra_social: emp.obra_social || '—',
+                    art_provider: emp.art_provider || '—',
+                  }));
+                  await exportEcarExcel({
+                    fileName: `Nomina_RRHH_ECAR_${new Date().toISOString().split('T')[0]}.xlsx`,
+                    sheetName: 'Nómina Personal',
+                    title: 'Nómina de Personal — Gerencia de RRHH',
+                    subtitle: showInactive
+                      ? `Listado completo (incluye bajas) · ${rows.length} empleados`
+                      : `Personal activo · ${rows.length} empleados`,
+                    columns: [
+                      { header: 'Legajo', key: 'legajo', width: 14, align: 'center' },
+                      { header: 'Nombre Completo', key: 'full_name', width: 32 },
+                      { header: 'Empresa', key: 'employer_entity', width: 24 },
+                      { header: 'CUIL', key: 'cuil', width: 17, align: 'center' },
+                      { header: 'DNI', key: 'dni', width: 13, align: 'center' },
+                      { header: 'Categoría', key: 'category', width: 22 },
+                      { header: 'Obra', key: 'project', width: 28 },
+                      { header: 'Fecha Ingreso', key: 'hire_date', width: 15, align: 'center' },
+                      { header: 'Antigüedad', key: 'antiguedad', width: 14, align: 'center' },
+                      { header: 'Estado', key: 'status', width: 12, align: 'center' },
+                      { header: 'Banco', key: 'bank_name', width: 18 },
+                      { header: 'Alias / CBU', key: 'bank_alias_cbu', width: 26 },
+                      { header: 'Teléfono', key: 'phone', width: 15, align: 'center' },
+                      { header: 'Liquidación', key: 'modo_liquidacion', width: 14, align: 'center' },
+                      { header: 'Obra Social', key: 'obra_social', width: 18 },
+                      { header: 'ART', key: 'art_provider', width: 18 },
+                    ],
+                    rows,
+                  });
+                } finally {
+                  setExportingExcel(false);
+                }
+              }}
+              className="inline-flex items-center gap-2 px-4 py-3 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 shadow-xs transition-colors whitespace-nowrap"
+            >
+              <FileSpreadsheet size={15} />
+              {exportingExcel ? 'Generando...' : 'Exportar Excel'}
             </button>
           </div>
 

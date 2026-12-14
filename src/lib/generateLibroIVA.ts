@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import { exportEcarMultiSheetExcel, type EcarExcelSheetConfig } from './ecarExcelExport';
 
 interface InvoiceRow {
   id: string;
@@ -20,8 +20,8 @@ interface InvoiceRow {
 }
 
 /**
- * Generates and downloads an Excel file formatted as "Libro IVA Subdiario"
- * matching the official Argentine Libro IVA format for both Compras and Ventas.
+ * Generates and downloads a polished ECAR Excel file formatted as "Libro IVA Subdiario"
+ * for Compras and Ventas, with Rombo logo, ECAR Blue/Red styling, AutoFilter, and Grow Labs footer.
  */
 export function generateLibroIVA(
   invoices: InvoiceRow[],
@@ -29,57 +29,40 @@ export function generateLibroIVA(
   periodoHasta: string,
   legalEntity?: { id: string; name: string; cuit: string | null }
 ) {
-  const wb = XLSX.utils.book_new();
+  const targetInvoices = legalEntity
+    ? invoices.filter(i => i.legal_entity_id === legalEntity.id)
+    : invoices;
 
-  // Filter by company if provided
-  const targetInvoices = legalEntity ? invoices.filter(i => i.legal_entity_id === legalEntity.id) : invoices;
-
-  // Separate compras and ventas
-  const compras = targetInvoices.filter(i => !i.ocr_raw_data?.tipo || i.ocr_raw_data?.tipo === 'compra');
+  const compras = targetInvoices.filter(
+    i => !i.ocr_raw_data?.tipo || i.ocr_raw_data?.tipo === 'compra'
+  );
   const ventas = targetInvoices.filter(i => i.ocr_raw_data?.tipo === 'venta');
 
-  const empresaName = legalEntity?.name ? legalEntity.name.toUpperCase() : 'ECAR ( REGALADO CARLOS ADOLFO )';
+  const empresaName = legalEntity?.name
+    ? legalEntity.name.toUpperCase()
+    : 'ECAR ( REGALADO CARLOS ADOLFO )';
+
+  const sheets: EcarExcelSheetConfig[] = [];
 
   // ── SHEET: COMPRAS ──
   if (compras.length > 0 || ventas.length === 0) {
-    const wsData: (string | number | null)[][] = [];
-
-    // Header rows
-    wsData.push(['', `SUB DIARIO IVA COMPRAS EMPRESA ${empresaName.split(' ')[0]}`]);
-    wsData.push(['DENOM. O APELLIDO', '', empresaName, '', '', `PERIODO INFORM. DESDE: ${periodoDesde}`]);
-    wsData.push(['', '', '', '', '', `PERIODO INFORM. HASTA: ${periodoHasta}`]);
-    wsData.push([]); // blank row
-
-    // Column headers
-    wsData.push([
-      'FECHA',
-      'TIPO DE COMPRA',
-      'P. DE VENTA',
-      'NR DE COMPR.',
-      'APELLIDO Y NOMBRE/DENOM. DEL PROVEEDOR',
-      'CUIT',
-      'IMPORTE TOTAL COMPRA',
-      'IMP. NETO SUJ. A IMPUESTO',
-      'IVA LIQUIDADO',
-      'FACT B Y C',
-      'IIBB / LH',
-    ]);
-
-    // Data rows
     let totalCompra = 0;
     let totalNeto = 0;
     let totalIva = 0;
     let totalIibb = 0;
 
-    compras.forEach(inv => {
+    const rows = compras.map(inv => {
       const name = (inv.ocr_raw_data?.proveedor_cliente as string) || inv.supplier?.name || '';
-      const cuit = (inv.ocr_raw_data?.cuit as string) || '';
+      const cuit = (inv.ocr_raw_data?.cuit as string) || inv.supplier?.cuit || '';
       const tipoFact = inv.invoice_type || (inv.ocr_raw_data?.tipo_factura as string) || '';
       const ptoVenta = inv.point_of_sale || (inv.ocr_raw_data?.punto_venta as string) || '';
       const nroFact = inv.invoice_number || (inv.ocr_raw_data?.numero_factura as string) || '';
       const total = Number(inv.total_ars) || 0;
       const neto = Number(inv.net_amount_ars) || 0;
-      const iva = Number(inv.iva_21_ars) + Number(inv.iva_105_ars) + Number(inv.iva_27_ars);
+      const iva =
+        (Number(inv.iva_21_ars) || 0) +
+        (Number(inv.iva_105_ars) || 0) +
+        (Number(inv.iva_27_ars) || 0);
       const iibb = Number(inv.perceptions_iibb_ars) || 0;
 
       totalCompra += total;
@@ -87,82 +70,57 @@ export function generateLibroIVA(
       totalIva += iva;
       totalIibb += iibb;
 
-      wsData.push([
-        inv.issue_date || '',
-        tipoFact,
-        ptoVenta,
-        nroFact,
-        name,
+      return {
+        fecha: inv.issue_date || '',
+        tipo: tipoFact,
+        pto_venta: ptoVenta,
+        nro_compr: nroFact,
+        proveedor: name,
         cuit,
-        total,
+        total_compra: total,
         neto,
         iva,
-        tipoFact === 'B' || tipoFact === 'C' ? total : null,
-        iibb || null,
-      ]);
+        fact_bc: tipoFact === 'B' || tipoFact === 'C' ? total : '',
+        iibb: iibb || '',
+      };
     });
 
-    // Totals row
-    wsData.push([]);
-    wsData.push([
-      '', '', '', '', 'TOTALES', '',
-      totalCompra,
-      totalNeto,
-      totalIva,
-      null,
-      totalIibb || null,
-    ]);
-
-    const ws = XLSX.utils.aoa_to_sheet(wsData);
-
-    // Column widths
-    ws['!cols'] = [
-      { wch: 12 }, // FECHA
-      { wch: 6 },  // TIPO
-      { wch: 8 },  // P. VENTA
-      { wch: 12 }, // NR COMPR.
-      { wch: 45 }, // PROVEEDOR
-      { wch: 16 }, // CUIT
-      { wch: 18 }, // TOTAL COMPRA
-      { wch: 18 }, // NETO
-      { wch: 15 }, // IVA
-      { wch: 12 }, // FACT B Y C
-      { wch: 12 }, // IIBB
-    ];
-
-    XLSX.utils.book_append_sheet(wb, ws, 'COMPRAS');
+    sheets.push({
+      sheetName: 'COMPRAS',
+      title: `Subdiario IVA Compras — ${empresaName}`,
+      subtitle: `Período informado: ${periodoDesde} al ${periodoHasta}`,
+      columns: [
+        { header: 'Fecha', key: 'fecha', width: 13, align: 'center' },
+        { header: 'Tipo', key: 'tipo', width: 8, align: 'center' },
+        { header: 'P. Venta', key: 'pto_venta', width: 10, align: 'center' },
+        { header: 'Nro. Compr.', key: 'nro_compr', width: 14, align: 'center' },
+        { header: 'Proveedor / Denominación', key: 'proveedor', width: 38 },
+        { header: 'CUIT', key: 'cuit', width: 16, align: 'center' },
+        { header: 'Importe Total ($)', key: 'total_compra', width: 18, numFmt: '$ #,##0.00' },
+        { header: 'Imp. Neto Gravado ($)', key: 'neto', width: 18, numFmt: '$ #,##0.00' },
+        { header: 'IVA Liquidado ($)', key: 'iva', width: 16, numFmt: '$ #,##0.00' },
+        { header: 'Fact. B y C ($)', key: 'fact_bc', width: 15, numFmt: '$ #,##0.00' },
+        { header: 'IIBB / LH ($)', key: 'iibb', width: 14, numFmt: '$ #,##0.00' },
+      ],
+      rows,
+      totalsRow: {
+        proveedor: 'TOTALES',
+        total_compra: totalCompra,
+        neto: totalNeto,
+        iva: totalIva,
+        iibb: totalIibb,
+      },
+    });
   }
 
   // ── SHEET: VENTAS ──
   if (ventas.length > 0) {
-    const wsData: (string | number | null)[][] = [];
-
-    // Header rows
-    wsData.push(['', `SUB DIARIO IVA VENTAS EMPRESA ${empresaName.split(' ')[0]}`]);
-    wsData.push(['DENOM. O APELLIDO', '', empresaName, '', '', `PERIODO INFORM. DESDE: ${periodoDesde}`]);
-    wsData.push(['', '', '', '', '', `PERIODO INFORM. HASTA: ${periodoHasta}`]);
-    wsData.push([]);
-
-    wsData.push([
-      'FECHA',
-      'TIPO DE VENTA',
-      'P. DE VENTA',
-      'NR DE COMPR.',
-      'APELLIDO Y NOMBRE/DENOM. DEL CLIENTE',
-      'CUIT',
-      'IMPORTE TOTAL VENTA',
-      'IMP. NETO SUJ. A IMPUESTO',
-      'IVA LIQUIDADO',
-      'FACT B Y C',
-      'IIBB / LH',
-    ]);
-
     let totalVenta = 0;
     let totalNeto = 0;
     let totalIva = 0;
     let totalIibb = 0;
 
-    ventas.forEach(inv => {
+    const rows = ventas.map(inv => {
       const name = (inv.ocr_raw_data?.proveedor_cliente as string) || '';
       const cuit = (inv.ocr_raw_data?.cuit as string) || '';
       const tipoFact = inv.invoice_type || (inv.ocr_raw_data?.tipo_factura as string) || '';
@@ -170,7 +128,10 @@ export function generateLibroIVA(
       const nroFact = inv.invoice_number || (inv.ocr_raw_data?.numero_factura as string) || '';
       const total = Number(inv.total_ars) || 0;
       const neto = Number(inv.net_amount_ars) || 0;
-      const iva = Number(inv.iva_21_ars) + Number(inv.iva_105_ars) + Number(inv.iva_27_ars);
+      const iva =
+        (Number(inv.iva_21_ars) || 0) +
+        (Number(inv.iva_105_ars) || 0) +
+        (Number(inv.iva_27_ars) || 0);
       const iibb = Number(inv.perceptions_iibb_ars) || 0;
 
       totalVenta += total;
@@ -178,43 +139,49 @@ export function generateLibroIVA(
       totalIva += iva;
       totalIibb += iibb;
 
-      wsData.push([
-        inv.issue_date || '',
-        tipoFact,
-        ptoVenta,
-        nroFact,
-        name,
+      return {
+        fecha: inv.issue_date || '',
+        tipo: tipoFact,
+        pto_venta: ptoVenta,
+        nro_compr: nroFact,
+        cliente: name,
         cuit,
-        total,
+        total_venta: total,
         neto,
         iva,
-        tipoFact === 'B' || tipoFact === 'C' ? total : null,
-        iibb || null,
-      ]);
+        fact_bc: tipoFact === 'B' || tipoFact === 'C' ? total : '',
+        iibb: iibb || '',
+      };
     });
 
-    wsData.push([]);
-    wsData.push([
-      '', '', '', '', 'TOTALES', '',
-      totalVenta,
-      totalNeto,
-      totalIva,
-      null,
-      totalIibb || null,
-    ]);
-
-    const ws = XLSX.utils.aoa_to_sheet(wsData);
-    ws['!cols'] = [
-      { wch: 12 }, { wch: 6 }, { wch: 8 }, { wch: 12 },
-      { wch: 45 }, { wch: 16 }, { wch: 18 }, { wch: 18 },
-      { wch: 15 }, { wch: 12 }, { wch: 12 },
-    ];
-
-    XLSX.utils.book_append_sheet(wb, ws, 'VENTAS');
+    sheets.push({
+      sheetName: 'VENTAS',
+      title: `Subdiario IVA Ventas — ${empresaName}`,
+      subtitle: `Período informado: ${periodoDesde} al ${periodoHasta}`,
+      columns: [
+        { header: 'Fecha', key: 'fecha', width: 13, align: 'center' },
+        { header: 'Tipo', key: 'tipo', width: 8, align: 'center' },
+        { header: 'P. Venta', key: 'pto_venta', width: 10, align: 'center' },
+        { header: 'Nro. Compr.', key: 'nro_compr', width: 14, align: 'center' },
+        { header: 'Cliente / Denominación', key: 'cliente', width: 38 },
+        { header: 'CUIT', key: 'cuit', width: 16, align: 'center' },
+        { header: 'Importe Total ($)', key: 'total_venta', width: 18, numFmt: '$ #,##0.00' },
+        { header: 'Imp. Neto Gravado ($)', key: 'neto', width: 18, numFmt: '$ #,##0.00' },
+        { header: 'IVA Liquidado ($)', key: 'iva', width: 16, numFmt: '$ #,##0.00' },
+        { header: 'Fact. B y C ($)', key: 'fact_bc', width: 15, numFmt: '$ #,##0.00' },
+        { header: 'IIBB / LH ($)', key: 'iibb', width: 14, numFmt: '$ #,##0.00' },
+      ],
+      rows,
+      totalsRow: {
+        cliente: 'TOTALES',
+        total_venta: totalVenta,
+        neto: totalNeto,
+        iva: totalIva,
+        iibb: totalIibb,
+      },
+    });
   }
 
-  // Download
-
   const fileName = `Libro_IVA_${legalEntity?.name?.replace(/[^a-zA-Z0-9]/g, '_') || 'General'}_${periodoDesde.replace(/-/g, '')}_${periodoHasta.replace(/-/g, '')}.xlsx`;
-  XLSX.writeFile(wb, fileName);
+  void exportEcarMultiSheetExcel({ fileName, sheets });
 }

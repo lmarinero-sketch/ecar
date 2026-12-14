@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { X, Building2, CreditCard, FileSpreadsheet, FileText } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { exportEcarExcel } from '../../lib/ecarExcelExport';
 import { usePurchaseInvoices, useSupplierPayments, useCheques } from '../../hooks/useData';
 import { formatARS } from '../../lib/types';
 import type { Supplier, PurchaseInvoice } from '../../lib/types';
@@ -159,10 +159,19 @@ export const SupplierAccountStatementModal: React.FC<Props> = ({
       'Saldo Acumulado ($ ARS)': item.balance
     }));
 
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Cuenta Corriente');
-    XLSX.writeFile(wb, `CtaCte_${supplier.name.replace(/[^a-zA-Z0-9]/g, '_')}_${new Date().toISOString().split('T')[0]}.xlsx`);
+    void exportEcarExcel({
+      fileName: `CtaCte_${supplier.name.replace(/[^a-zA-Z0-9]/g, '_')}_${new Date().toISOString().split('T')[0]}.xlsx`,
+      sheetName: 'Cuenta Corriente',
+      title: `Cuenta Corriente — ${supplier.name}`,
+      subtitle: `CUIT: ${supplier.cuit || '—'} · Saldo actual: $ ${currentBalance.toLocaleString('es-AR')}`,
+      rows: data,
+      totalsRow: {
+        'Fecha': 'TOTALES',
+        'Débito ($ ARS)': totalDebits,
+        'Crédito ($ ARS)': totalCredits,
+        'Saldo Acumulado ($ ARS)': currentBalance,
+      },
+    });
   };
 
   return (

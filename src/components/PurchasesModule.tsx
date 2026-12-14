@@ -14,6 +14,7 @@ import { useModalStore } from '../store/useModalStore';
 import { useImplementationStore } from '../store/useImplementationStore';
 import type { Supplier } from '../lib/types';
 import * as XLSX from 'xlsx';
+import { exportEcarExcel } from '../lib/ecarExcelExport';
 
 import { LegalEntitiesPanel } from './LegalEntitiesPanel';
 import { NewPurchaseInvoiceModal } from './purchases/NewPurchaseInvoiceModal';
@@ -70,10 +71,13 @@ const BancoPreciosTab: React.FC = () => {
       { Tipo: 'material', Descripcion: 'Cemento Loma Negra 50kg', Unidad: 'bl', Precio_Unitario: 8500 },
       { Tipo: 'mano_obra', Descripcion: 'Oficial Albañil', Unidad: 'hs', Precio_Unitario: 4500 }
     ];
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "BancoPrecios");
-    XLSX.writeFile(wb, "Plantilla_Banco_Precios.xlsx");
+    void exportEcarExcel({
+      fileName: 'Plantilla_Banco_Precios.xlsx',
+      sheetName: 'BancoPrecios',
+      title: 'Plantilla Banco de Precios — Compras',
+      subtitle: 'Formato de referencia para importación de insumos y mano de obra',
+      rows: data,
+    });
   };
 
   const handleImportExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {

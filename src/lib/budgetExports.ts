@@ -1,4 +1,4 @@
-import { utils, writeFile } from 'xlsx';
+import { exportEcarExcel } from './ecarExcelExport';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
@@ -33,23 +33,14 @@ export const exportToCompras = (budget: Budget, items: BudgetItem[], sections: B
     };
   });
 
-  const ws = utils.json_to_sheet(data);
-  
-  // Agregar anchos de columna
-  ws['!cols'] = [
-    { wch: 30 },
-    { wch: 20 },
-    { wch: 50 },
-    { wch: 10 },
-    { wch: 10 },
-    { wch: 30 },
-  ];
-
-  const wb = utils.book_new();
-  utils.book_append_sheet(wb, ws, 'Planilla_Compras');
-
   const filename = `Compras_${budget.name.replace(/\s+/g, '_')}_${formatDate()}.xlsx`;
-  writeFile(wb, filename);
+  void exportEcarExcel({
+    fileName: filename,
+    sheetName: 'Planilla Compras',
+    title: `Planilla de Compras — ${budget.name}`,
+    subtitle: `Proyecto: ${budget.project?.name || 'General'} · Materiales, subcontratos y equipos`,
+    rows: data,
+  });
 };
 
 /**
@@ -70,21 +61,14 @@ export const exportToLogistica = (budget: Budget, items: BudgetItem[], sections:
     };
   });
 
-  const ws = utils.json_to_sheet(data);
-
-  ws['!cols'] = [
-    { wch: 30 },
-    { wch: 50 },
-    { wch: 10 },
-    { wch: 10 },
-    { wch: 40 },
-  ];
-
-  const wb = utils.book_new();
-  utils.book_append_sheet(wb, ws, 'Planilla_Logistica');
-
   const filename = `Logistica_${budget.name.replace(/\s+/g, '_')}_${formatDate()}.xlsx`;
-  writeFile(wb, filename);
+  void exportEcarExcel({
+    fileName: filename,
+    sheetName: 'Planilla Logistica',
+    title: `Planilla de Logística y Equipos — ${budget.name}`,
+    subtitle: `Proyecto: ${budget.project?.name || 'General'}`,
+    rows: data,
+  });
 };
 
 /**

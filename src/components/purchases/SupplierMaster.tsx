@@ -5,7 +5,7 @@ import {
   TrendingDown, CheckCircle2,
   RefreshCw
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { exportEcarExcel } from '../../lib/ecarExcelExport';
 import {
   useSuppliers, useDeleteSupplier, usePurchaseInvoices, useSupplierPayments,
   useCheques
@@ -186,10 +186,13 @@ export const SupplierMaster: React.FC = () => {
       };
     });
 
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Maestro Proveedores');
-    XLSX.writeFile(wb, `Proveedores_ECAR_${new Date().toISOString().split('T')[0]}.xlsx`);
+    void exportEcarExcel({
+      fileName: `Proveedores_ECAR_${new Date().toISOString().split('T')[0]}.xlsx`,
+      sheetName: 'Maestro Proveedores',
+      title: 'Maestro de Proveedores — Gerencia de Compras',
+      subtitle: `${rows.length} proveedores filtrados`,
+      rows,
+    });
   };
 
   return (

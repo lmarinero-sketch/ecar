@@ -7,7 +7,7 @@ import {
   ArrowUpRight, ArrowDownRight, CheckCheck, Undo2,
   FileSpreadsheet, RotateCcw
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { exportEcarExcel } from '../lib/ecarExcelExport';
 import { useCheques, useCreateCheque, useUpdateCheque, useDeleteCheque, useCreateChequeAuditLog, useChequeAuditLog, useFixedExpenses, usePaymentRecords, useCreatePaymentRecord, useBankAccounts, useInvoices, usePurchaseInvoices } from '../hooks/useData';
 import { useAuth } from '../contexts/AuthContext';
 import { InvoiceSearchSelector } from './InvoiceSearchSelector';
@@ -308,10 +308,17 @@ export const FinancesModule: React.FC = () => {
       'Estado': ch.status === 'cashed' ? (ch.direction === 'payable' ? 'PAGADO (Debitado)' : 'COBRADO') : ch.status === 'deposited' ? 'DEPOSITADO / COBRADO' : ch.status === 'pending' ? 'PENDIENTE' : ch.status === 'bounced' ? 'RECHAZADO' : 'ANULADO',
       'Factura Asociada': ch.linked_purchase_invoice_id ? 'Factura Compra' : ch.linked_invoice_id ? 'Factura Venta' : 'No'
     }));
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Cartera_Cheques");
-    XLSX.writeFile(wb, `Cartera_Cheques_ECAR_${new Date().toISOString().split('T')[0]}.xlsx`);
+    void exportEcarExcel({
+      fileName: `Cartera_Cheques_ECAR_${new Date().toISOString().split('T')[0]}.xlsx`,
+      sheetName: 'Cartera Cheques',
+      title: 'Cartera de Cheques y eCheqs — Gerencia de Finanzas',
+      subtitle: `${data.length} cheques exportados`,
+      rows: data,
+      totalsRow: {
+        'Nro Cheque': 'TOTAL',
+        'Monto ($)': filteredCheques.reduce((s, ch) => s + (Number(ch.amount_ars) || 0), 0),
+      },
+    });
   };
 
   // Batch update overdue cheques to paid
