@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, ArrowRight, Truck, Package, Layers, X, Fuel, Banknote } from 'lucide-react';
-import { useFuelVehicles, useInventoryItems } from '../../hooks/useData';
+import { Search, ArrowRight, Truck, Package, Layers, X, Fuel, Banknote, Users, Building2, ClipboardList } from 'lucide-react';
+import { useFuelVehicles, useInventoryItems, useEmployees, useSuppliers, useWeeklyOrderNotes } from '../../hooks/useData';
 import type { ModuleId } from '../../lib/types';
 
 interface CommandPaletteModalProps {
@@ -23,6 +23,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   const { data: vehicles = [] } = useFuelVehicles();
   const { data: items = [] } = useInventoryItems();
+  const { data: employees = [] } = useEmployees();
+  const { data: suppliers = [] } = useSuppliers();
+  const { data: orderNotes = [] } = useWeeklyOrderNotes();
 
   useEffect(() => {
     if (isOpen) {
@@ -39,7 +42,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       key: string;
       title: string;
       subtitle: string;
-      category: 'Acceso Rápido' | 'Módulos' | 'Flota' | 'Pañol';
+      category: 'Acceso Rápido' | 'Módulos' | 'Flota' | 'Pañol' | 'RRHH' | 'Proveedores' | 'Notas / OC';
       action: () => void;
       icon: React.ElementType;
     }> = [];
@@ -136,8 +139,89 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           }))
       : [];
 
-    return [...quickShortcuts, ...matchedModules, ...matchedVehicles, ...matchedItems];
-  }, [query, availableModules, vehicles, items, onSelectModule, onClose]);
+    const matchedEmployees = q.length >= 2
+      ? (employees || [])
+          .filter(
+            (e) =>
+              (e.full_name || '').toLowerCase().includes(q) ||
+              (e.cuil || '').toLowerCase().includes(q) ||
+              (e.dni || '').toLowerCase().includes(q) ||
+              (e.legajo || '').toLowerCase().includes(q)
+          )
+          .slice(0, 4)
+          .map((e) => ({
+            key: `emp-${e.id}`,
+            title: e.full_name,
+            subtitle: `Legajo: ${e.legajo || '—'} · CUIL: ${e.cuil || '—'} · Abrir en RRHH`,
+            category: 'RRHH' as const,
+            icon: Users,
+            action: () => {
+              onSelectModule('rrhh');
+              onClose();
+            },
+          }))
+      : [];
+
+    const matchedSuppliers = q.length >= 2
+      ? (suppliers || [])
+          .filter(
+            (s) =>
+              (s.name || '').toLowerCase().includes(q) ||
+              (s.commercial_name || '').toLowerCase().includes(q) ||
+              (s.cuit || '').toLowerCase().includes(q)
+          )
+          .slice(0, 4)
+          .map((s) => ({
+            key: `sup-${s.id}`,
+            title: s.name,
+            subtitle: `CUIT: ${s.cuit || '—'} · Abrir en Compras`,
+            category: 'Proveedores' as const,
+            icon: Building2,
+            action: () => {
+              onSelectModule('purchases');
+              onClose();
+            },
+          }))
+      : [];
+
+    const matchedNotes = q.length >= 2
+      ? (orderNotes || [])
+          .filter((n) => {
+            const poMatch = (n.purchase_orders || []).some(po =>
+              (po.po_number || '').toLowerCase().includes(q) ||
+              (po.supplier_name || '').toLowerCase().includes(q)
+            );
+            return (
+              n.code.toLowerCase().includes(q) ||
+              (n.sector_label || '').toLowerCase().includes(q) ||
+              (n.requester_name || '').toLowerCase().includes(q) ||
+              poMatch
+            );
+          })
+          .slice(0, 4)
+          .map((n) => ({
+            key: `note-${n.id}`,
+            title: `${n.code} — ${n.sector_label}`,
+            subtitle: `Solicitante: ${n.requester_name || '—'} · Estado: ${n.status}`,
+            category: 'Notas / OC' as const,
+            icon: ClipboardList,
+            action: () => {
+              onSelectModule(availableModules.some(m => m.id === 'weekly_order_notes') ? 'weekly_order_notes' : 'purchases_inbox');
+              onClose();
+            },
+          }))
+      : [];
+
+    return [
+      ...quickShortcuts,
+      ...matchedModules,
+      ...matchedNotes,
+      ...matchedVehicles,
+      ...matchedItems,
+      ...matchedEmployees,
+      ...matchedSuppliers,
+    ];
+  }, [query, availableModules, vehicles, items, employees, suppliers, orderNotes, onSelectModule, onClose]);
 
   useEffect(() => {
     setSelectedIndex(0);

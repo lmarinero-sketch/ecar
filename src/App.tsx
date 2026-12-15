@@ -1,75 +1,84 @@
-import { useEffect } from 'react';
+import { useEffect, lazy, Suspense } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { Layout } from './components/Layout';
 import { LoginPage } from './components/LoginPage';
-import { CheckInPage } from './components/CheckInPage';
-import { ManualCheckInPage } from './components/ManualCheckInPage';
-import { VehicleCheckInPage } from './components/VehicleCheckInPage';
-import { VehicleTrackingPage } from './components/tracking/VehicleTrackingPage';
 import { useAppStore } from './store/useStore';
-import { MesaTecnicaPresentation } from './components/MesaTecnicaPresentation';
-import { FuelRequestPage } from './components/FuelRequestPage';
-import { ShowcasePage } from './components/showcase/ShowcasePage';
-import { TicketVerifyPage } from './components/TicketVerifyPage';
-
-// Module imports
-import { BiDashboard } from './components/BiDashboard';
-import { WbsModule } from './components/WbsModule';
-import { FinancesModule } from './components/FinancesModule';
-import { AccountingModule } from './components/AccountingModule';
-import { RrhhModule } from './components/RrhhModule';
-import { LogisticsModule } from './components/LogisticsModule';
-import { FleetModule } from './components/FleetModule';
-import { FuelModule } from './components/FuelModule';
-import { CertificationsModule } from './components/CertificationsModule';
-import { FieldModule } from './components/FieldModule';
-import { ObligationsModule } from './components/ObligationsModule';
-import { PurchasesModule } from './components/PurchasesModule';
-import { DocumentsModule } from './components/DocumentsModule';
-import { RomboChat } from './components/RomboChat';
-import { LiquidityDashboard } from './components/LiquidityDashboard';
-import { InventoryModule } from './components/InventoryModule';
-import { MonthlyReportModule } from './components/MonthlyReportModule';
-import { PurchaseRequestsModule } from './components/PurchaseRequestsModule';
-import { SafetyModule } from './components/SafetyModule';
-import { InspectionsModule } from './components/InspectionsModule';
-import { RFIModule } from './components/RFIModule';
-import { ExpensesModule } from './components/ExpensesModule';
-import { PaymentsModule } from './components/PaymentsModule';
-import { WorkerPaymentsModule } from './components/WorkerPaymentsModule';
-import { ProjectBudgetModule } from './components/ProjectBudgetModule';
-import { BudgetLandingModule } from './components/BudgetLandingModule';
-import { GerenciaLandingModule } from './components/GerenciaLandingModule';
-import { OpportunitiesModule } from './components/OpportunitiesModule';
-import { NonConformitiesModule } from './components/NonConformitiesModule';
-import { PurchaseOrdersModule } from './components/PurchaseOrdersModule';
-import { WeeklyOrderNotesModule } from './components/WeeklyOrderNotesModule';
-import { PurchasesInboxModule } from './components/PurchasesInboxModule';
-import { SupplierEvalModule } from './components/SupplierEvalModule';
-import { PaymentOrdersTab } from './components/purchases/PaymentOrdersTab';
-import { GuideModule } from './components/GuideModule';
-import { ManualModule } from './components/ManualModule';
-import { ImplementationModule } from './components/ImplementationModule';
-import { UserManagementModule } from './components/UserManagementModule';
-import { UserActivityModule } from './components/UserActivityModule';
-import { CommunicationsModule } from './components/CommunicationsModule';
-import { WeeklyReportModule } from './components/WeeklyReportModule';
 import { ActivityTracker } from './components/ActivityTracker';
 import { useOfflineSync } from './hooks/useOfflineSync';
-import { ScopeChangesModule } from './components/ScopeChangesModule';
-import { QualityModule } from './components/QualityModule';
+
+// Lazy-loaded public routes (only downloaded when accessed)
+const CheckInPage = lazy(() => import('./components/CheckInPage').then(m => ({ default: m.CheckInPage })));
+const ManualCheckInPage = lazy(() => import('./components/ManualCheckInPage').then(m => ({ default: m.ManualCheckInPage })));
+const VehicleCheckInPage = lazy(() => import('./components/VehicleCheckInPage').then(m => ({ default: m.VehicleCheckInPage })));
+const VehicleTrackingPage = lazy(() => import('./components/tracking/VehicleTrackingPage').then(m => ({ default: m.VehicleTrackingPage })));
+const MesaTecnicaPresentation = lazy(() => import('./components/MesaTecnicaPresentation').then(m => ({ default: m.MesaTecnicaPresentation })));
+const FuelRequestPage = lazy(() => import('./components/FuelRequestPage').then(m => ({ default: m.FuelRequestPage })));
+const ShowcasePage = lazy(() => import('./components/showcase/ShowcasePage').then(m => ({ default: m.ShowcasePage })));
+const TicketVerifyPage = lazy(() => import('./components/TicketVerifyPage').then(m => ({ default: m.TicketVerifyPage })));
+const RomboChat = lazy(() => import('./components/RomboChat').then(m => ({ default: m.RomboChat })));
+
+// Lazy-loaded ERP modules (code-split per module so initial load is fast)
+const BiDashboard = lazy(() => import('./components/BiDashboard').then(m => ({ default: m.BiDashboard })));
+const WbsModule = lazy(() => import('./components/WbsModule').then(m => ({ default: m.WbsModule })));
+const FinancesModule = lazy(() => import('./components/FinancesModule').then(m => ({ default: m.FinancesModule })));
+const AccountingModule = lazy(() => import('./components/AccountingModule').then(m => ({ default: m.AccountingModule })));
+const RrhhModule = lazy(() => import('./components/RrhhModule').then(m => ({ default: m.RrhhModule })));
+const LogisticsModule = lazy(() => import('./components/LogisticsModule').then(m => ({ default: m.LogisticsModule })));
+const FleetModule = lazy(() => import('./components/FleetModule').then(m => ({ default: m.FleetModule })));
+const FuelModule = lazy(() => import('./components/FuelModule').then(m => ({ default: m.FuelModule })));
+const CertificationsModule = lazy(() => import('./components/CertificationsModule').then(m => ({ default: m.CertificationsModule })));
+const FieldModule = lazy(() => import('./components/FieldModule').then(m => ({ default: m.FieldModule })));
+const ObligationsModule = lazy(() => import('./components/ObligationsModule').then(m => ({ default: m.ObligationsModule })));
+const PurchasesModule = lazy(() => import('./components/PurchasesModule').then(m => ({ default: m.PurchasesModule })));
+const DocumentsModule = lazy(() => import('./components/DocumentsModule').then(m => ({ default: m.DocumentsModule })));
+const LiquidityDashboard = lazy(() => import('./components/LiquidityDashboard').then(m => ({ default: m.LiquidityDashboard })));
+const InventoryModule = lazy(() => import('./components/InventoryModule').then(m => ({ default: m.InventoryModule })));
+const MonthlyReportModule = lazy(() => import('./components/MonthlyReportModule').then(m => ({ default: m.MonthlyReportModule })));
+const PurchaseRequestsModule = lazy(() => import('./components/PurchaseRequestsModule').then(m => ({ default: m.PurchaseRequestsModule })));
+const SafetyModule = lazy(() => import('./components/SafetyModule').then(m => ({ default: m.SafetyModule })));
+const InspectionsModule = lazy(() => import('./components/InspectionsModule').then(m => ({ default: m.InspectionsModule })));
+const RFIModule = lazy(() => import('./components/RFIModule').then(m => ({ default: m.RFIModule })));
+const ExpensesModule = lazy(() => import('./components/ExpensesModule').then(m => ({ default: m.ExpensesModule })));
+const PaymentsModule = lazy(() => import('./components/PaymentsModule').then(m => ({ default: m.PaymentsModule })));
+const WorkerPaymentsModule = lazy(() => import('./components/WorkerPaymentsModule').then(m => ({ default: m.WorkerPaymentsModule })));
+const ProjectBudgetModule = lazy(() => import('./components/ProjectBudgetModule').then(m => ({ default: m.ProjectBudgetModule })));
+const BudgetLandingModule = lazy(() => import('./components/BudgetLandingModule').then(m => ({ default: m.BudgetLandingModule })));
+const GerenciaLandingModule = lazy(() => import('./components/GerenciaLandingModule').then(m => ({ default: m.GerenciaLandingModule })));
+const OpportunitiesModule = lazy(() => import('./components/OpportunitiesModule').then(m => ({ default: m.OpportunitiesModule })));
+const NonConformitiesModule = lazy(() => import('./components/NonConformitiesModule').then(m => ({ default: m.NonConformitiesModule })));
+const PurchaseOrdersModule = lazy(() => import('./components/PurchaseOrdersModule').then(m => ({ default: m.PurchaseOrdersModule })));
+const WeeklyOrderNotesModule = lazy(() => import('./components/WeeklyOrderNotesModule').then(m => ({ default: m.WeeklyOrderNotesModule })));
+const PurchasesInboxModule = lazy(() => import('./components/PurchasesInboxModule').then(m => ({ default: m.PurchasesInboxModule })));
+const SupplierEvalModule = lazy(() => import('./components/SupplierEvalModule').then(m => ({ default: m.SupplierEvalModule })));
+const PaymentOrdersTab = lazy(() => import('./components/purchases/PaymentOrdersTab').then(m => ({ default: m.PaymentOrdersTab })));
+const GuideModule = lazy(() => import('./components/GuideModule').then(m => ({ default: m.GuideModule })));
+const ManualModule = lazy(() => import('./components/ManualModule').then(m => ({ default: m.ManualModule })));
+const ImplementationModule = lazy(() => import('./components/ImplementationModule').then(m => ({ default: m.ImplementationModule })));
+const UserManagementModule = lazy(() => import('./components/UserManagementModule').then(m => ({ default: m.UserManagementModule })));
+const UserActivityModule = lazy(() => import('./components/UserActivityModule').then(m => ({ default: m.UserActivityModule })));
+const CommunicationsModule = lazy(() => import('./components/CommunicationsModule').then(m => ({ default: m.CommunicationsModule })));
+const WeeklyReportModule = lazy(() => import('./components/WeeklyReportModule').then(m => ({ default: m.WeeklyReportModule })));
+const ScopeChangesModule = lazy(() => import('./components/ScopeChangesModule').then(m => ({ default: m.ScopeChangesModule })));
+const QualityModule = lazy(() => import('./components/QualityModule').then(m => ({ default: m.QualityModule })));
 
 // Gerencia de Obras - 6 Grupos Oficiales
-import { PanelObrasModule } from './components/obra/PanelObrasModule';
-import { GestionObraModule } from './components/obra/GestionObraModule';
-import { RecursosAbastecimientoModule } from './components/obra/RecursosAbastecimientoModule';
-import { CalidadSeguridadMejoraModule } from './components/obra/CalidadSeguridadMejoraModule';
-import { GestionEconomicaModule } from './components/obra/GestionEconomicaModule';
-import { DocumentacionComunicacionModule } from './components/obra/DocumentacionComunicacionModule';
+const PanelObrasModule = lazy(() => import('./components/obra/PanelObrasModule').then(m => ({ default: m.PanelObrasModule })));
+const GestionObraModule = lazy(() => import('./components/obra/GestionObraModule').then(m => ({ default: m.GestionObraModule })));
+const RecursosAbastecimientoModule = lazy(() => import('./components/obra/RecursosAbastecimientoModule').then(m => ({ default: m.RecursosAbastecimientoModule })));
+const CalidadSeguridadMejoraModule = lazy(() => import('./components/obra/CalidadSeguridadMejoraModule').then(m => ({ default: m.CalidadSeguridadMejoraModule })));
+const GestionEconomicaModule = lazy(() => import('./components/obra/GestionEconomicaModule').then(m => ({ default: m.GestionEconomicaModule })));
+const DocumentacionComunicacionModule = lazy(() => import('./components/obra/DocumentacionComunicacionModule').then(m => ({ default: m.DocumentacionComunicacionModule })));
 
 // Gerencia de Logística - Centro de Control Operativo
-import { LogisticsHomeModule } from './components/logistics/LogisticsHomeModule';
+const LogisticsHomeModule = lazy(() => import('./components/logistics/LogisticsHomeModule').then(m => ({ default: m.LogisticsHomeModule })));
+
+const ModuleFallback = () => (
+  <div className="flex flex-col items-center justify-center py-20 gap-3">
+    <div className="w-8 h-8 border-[3px] border-slate-200 border-t-ecar-blue rounded-full animate-spin" />
+    <p className="text-xs font-medium text-slate-400">Cargando módulo...</p>
+  </div>
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -97,12 +106,10 @@ function getPublicRoute(): { type: 'checkin_attendance' } | { type: 'manual_atte
   if (path === '/presentacion-mesa-tecnica' || path === '/presentacion-mesa-tecnica/') {
     return { type: 'mesa_tecnica' };
   }
-  // /checkin/{uuid} → Vehicle daily report (QR scan)
   const vehicleMatch = path.match(/^\/checkin\/([0-9a-f-]{36})$/i);
   if (vehicleMatch) {
     return { type: 'checkin_vehicle', vehicleId: vehicleMatch[1] };
   }
-  // /checkin?token=... or /fichar?token=... → Attendance check-in
   if (path === '/checkin' || path === '/checkin/' || path === '/fichar' || path === '/fichar/') {
     return { type: 'checkin_attendance' };
   }
@@ -115,7 +122,7 @@ function getPublicRoute(): { type: 'checkin_attendance' } | { type: 'manual_atte
 function AppContent() {
   const { user, loading, isModuleHidden } = useAuth();
   const { activeModule, setActiveModule } = useAppStore();
-  
+
   // Activate background sync for offline daily reports
   useOfflineSync();
 
@@ -129,28 +136,18 @@ function AppContent() {
   // Public routes (no auth required)
   const publicRoute = getPublicRoute();
   if (publicRoute) {
-    if (publicRoute.type === 'verify_ticket') {
-      return <TicketVerifyPage />;
-    }
-    if (publicRoute.type === 'showcase') {
-      return <ShowcasePage />;
-    }
-    if (publicRoute.type === 'fuel_request') {
-      return <FuelRequestPage />;
-    }
-    if (publicRoute.type === 'tracking') {
-      return <VehicleTrackingPage />;
-    }
-    if (publicRoute.type === 'mesa_tecnica') {
-      return <MesaTecnicaPresentation />;
-    }
-    if (publicRoute.type === 'checkin_vehicle') {
-      return <VehicleCheckInPage vehicleId={publicRoute.vehicleId} />;
-    }
-    if (publicRoute.type === 'manual_attendance') {
-      return <ManualCheckInPage />;
-    }
-    return <CheckInPage />;
+    return (
+      <Suspense fallback={<ModuleFallback />}>
+        {publicRoute.type === 'verify_ticket' && <TicketVerifyPage />}
+        {publicRoute.type === 'showcase' && <ShowcasePage />}
+        {publicRoute.type === 'fuel_request' && <FuelRequestPage />}
+        {publicRoute.type === 'tracking' && <VehicleTrackingPage />}
+        {publicRoute.type === 'mesa_tecnica' && <MesaTecnicaPresentation />}
+        {publicRoute.type === 'checkin_vehicle' && <VehicleCheckInPage vehicleId={publicRoute.vehicleId} />}
+        {publicRoute.type === 'manual_attendance' && <ManualCheckInPage />}
+        {publicRoute.type === 'checkin_attendance' && <CheckInPage />}
+      </Suspense>
+    );
   }
 
   if (loading) {
@@ -208,7 +205,6 @@ function AppContent() {
       case 'purchase_orders': return <PurchaseOrdersModule />;
       case 'payment_orders': return <div className="p-2 md:p-6 w-full max-w-7xl mx-auto"><PaymentOrdersTab /></div>;
       case 'supplier_eval': return <SupplierEvalModule />;
-
       case 'documents': return <DocumentsModule />;
       case 'guide': return <GuideModule />;
       case 'manual': return <ManualModule />;
@@ -219,15 +215,12 @@ function AppContent() {
       case 'weekly_report': return <WeeklyReportModule />;
       case 'scope_changes': return <ScopeChangesModule />;
       case 'quality': return <QualityModule />;
-
-      // Gerencia de Obras - 6 Grupos Oficiales
       case 'obra_panel': return <PanelObrasModule />;
       case 'obra_gestion': return <GestionObraModule />;
       case 'obra_recursos': return <RecursosAbastecimientoModule />;
       case 'obra_calidad': return <CalidadSeguridadMejoraModule />;
       case 'obra_economia': return <GestionEconomicaModule />;
       case 'obra_documentacion': return <DocumentacionComunicacionModule />;
-
       default: return <BiDashboard />;
     }
   };
@@ -236,9 +229,13 @@ function AppContent() {
     <>
       <ActivityTracker />
       <Layout>
-        {renderModule()}
+        <Suspense fallback={<ModuleFallback />}>
+          {renderModule()}
+        </Suspense>
       </Layout>
-      <RomboChat />
+      <Suspense fallback={null}>
+        <RomboChat />
+      </Suspense>
     </>
   );
 }

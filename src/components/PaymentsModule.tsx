@@ -1,8 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import {
   Banknote, Plus, X, Save, Trash2, Check, Download, Calendar,
-  Edit2, ChevronRight, ArrowLeft, Building2, Copy
+  Edit2, ChevronRight, ArrowLeft, Building2, Copy, FileSpreadsheet, Search
 } from 'lucide-react';
+import { exportEcarExcel } from '../lib/ecarExcelExport';
 import {
   useWeeklyPayments, useCreateWeeklyPayment, useDeleteWeeklyPayment,
   useWeeklyPaymentItems, useCreateWeeklyPaymentItem, useUpdateWeeklyPaymentItem, useDeleteWeeklyPaymentItem,
@@ -37,6 +38,8 @@ const PaymentDetail: React.FC<{ payment: any; onBack: () => void }> = ({ payment
   const [form, setForm] = useState({ concepto: '', monto: '', alias_cbu: '', titular_cuenta: '', nro_factura: '', observaciones: '' });
   const [editId, setEditId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<any>({});
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pendientes' | 'pagados'>('all');
+  const [itemSearch, setItemSearch] = useState('');
   
   // Import from gastos operativos
   const periodo = payment.payment_date?.slice(0, 7); // YYYY-MM
@@ -63,6 +66,53 @@ const PaymentDetail: React.FC<{ payment: any; onBack: () => void }> = ({ payment
   const total = items.reduce((s, i) => s + Number(i.monto || 0), 0);
   const totalResto = items.reduce((s, i) => s + Number(i.resto || 0), 0);
   const pagados = items.filter(i => i.pagado).length;
+
+  const visibleItems = useMemo(() => {
+    const q = itemSearch.trim().toLowerCase();
+    return items.filter(it => {
+      if (statusFilter === 'pendientes' && it.pagado) return false;
+      if (statusFilter === 'pagados' && !it.pagado) return false;
+      if (!q) return true;
+      return `${it.concepto || ''} ${it.titular_cuenta || ''} ${it.alias_cbu || ''} ${it.nro_factura || ''} ${it.observaciones || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [items, statusFilter, itemSearch]);
+
+  const handleExportExcel = () => {
+    const rows = visibleItems.map(item => ({
+      concepto: item.concepto || '',
+      monto: Number(item.monto) || 0,
+      alias_cbu: item.alias_cbu || '',
+      titular: item.titular_cuenta || '',
+      factura: item.nro_factura || '',
+      resto: Number(item.resto) || 0,
+      estado: item.pagado ? (Number(item.resto) > 0 ? 'PARCIAL' : 'PAGADO') : 'PENDIENTE',
+      observaciones: item.observaciones || '',
+    }));
+    void exportEcarExcel({
+      fileName: `Pagos_Semanales_ECAR_${payment.payment_date || new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheetName: 'Pagos Semanales',
+      title: `Control de Pagos Semanales — ${payment.payment_date || ''}`,
+      subtitle: `Responsable: ${payment.responsible || 'N/A'} · ${rows.length} ítems`,
+      columns: [
+        { header: 'Empresa / Concepto', key: 'concepto', width: 32 },
+        { header: 'Monto ($)', key: 'monto', width: 18, numFmt: '$ #,##0.00' },
+        { header: 'Alias / CBU', key: 'alias_cbu', width: 28 },
+        { header: 'Titular Cuenta', key: 'titular', width: 26 },
+        { header: 'Factura / Período', key: 'factura', width: 18 },
+        { header: 'Resto ($)', key: 'resto', width: 16, numFmt: '$ #,##0.00' },
+        { header: 'Estado', key: 'estado', width: 13, align: 'center' },
+        { header: 'Observaciones', key: 'observaciones', width: 30 },
+      ],
+      rows,
+      totalsRow: {
+        concepto: 'TOTALES',
+        monto: visibleItems.reduce((s, i) => s + Number(i.monto || 0), 0),
+        resto: visibleItems.reduce((s, i) => s + Number(i.resto || 0), 0),
+      },
+    });
+  };
   
   const handleAdd = async (keepOpen = false) => {
     const monto = parseFloat(form.monto.replace(/[^\d.,]/g, '').replace(',', '.')) || 0;
@@ -241,9 +291,19 @@ const PaymentDetail: React.FC<{ payment: any; onBack: () => void }> = ({ payment
           </div>
           <p className="text-xs text-gray-500">Responsable: {payment.responsible || 'N/A'} · {items.length} ítems · {pagados}/{items.length} pagados</p>
         </div>
-        <button onClick={generatePDF} className="bg-gray-800 text-white px-4 py-2 rounded-xl font-bold text-sm flex items-center gap-2 hover:bg-gray-900 shadow-md transition-all">
-          <Download size={14} /> Exportar PDF
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={visibleItems.length === 0}
+            className="bg-emerald-600 text-white px-3.5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 hover:bg-emerald-700 disabled:opacity-40 shadow-xs transition-all"
+          >
+            <FileSpreadsheet size={14} /> Excel
+          </button>
+          <button onClick={generatePDF} className="bg-gray-800 text-white px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 hover:bg-gray-900 shadow-xs transition-all">
+            <Download size={14} /> PDF
+          </button>
+        </div>
       </div>
 
       {/* KPIs Mesa de Tesorería */}
@@ -275,15 +335,50 @@ const PaymentDetail: React.FC<{ payment: any; onBack: () => void }> = ({ payment
         </div>
       </div>
 
-      {/* Actions */}
-      <div className="flex gap-2">
-        <button onClick={() => setShowAdd(true)} className="bg-gradient-to-r from-ecar-blue to-ecar-blue text-white px-4 py-2 rounded-xl font-bold text-sm flex items-center gap-2 shadow-md hover:shadow-lg transition-all">
-          <Plus size={14} /> Agregar Pago
-        </button>
-        {pendingGastos.length > 0 && (
-          <button onClick={() => setShowImport(!showImport)} className="badge badge-warning">
-            <Building2 size={14} /> Importar de Gastos ({pendingGastos.length})
+      {/* Actions + Quick Filter Bar */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button onClick={() => setShowAdd(true)} className="bg-gradient-to-r from-ecar-blue to-ecar-blue text-white px-4 py-2 rounded-xl font-bold text-sm flex items-center gap-2 shadow-md hover:shadow-lg transition-all">
+            <Plus size={14} /> Agregar Pago
           </button>
+          {pendingGastos.length > 0 && (
+            <button onClick={() => setShowImport(!showImport)} className="badge badge-warning">
+              <Building2 size={14} /> Importar de Gastos ({pendingGastos.length})
+            </button>
+          )}
+        </div>
+
+        {items.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center bg-slate-100 p-1 rounded-xl gap-0.5 text-xs">
+              {([
+                { id: 'all', label: `Todos (${items.length})` },
+                { id: 'pendientes', label: `Pendientes (${items.length - pagados})` },
+                { id: 'pagados', label: `Pagados (${pagados})` },
+              ] as const).map(f => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setStatusFilter(f.id)}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${
+                    statusFilter === f.id ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <div className="relative">
+              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={itemSearch}
+                onChange={e => setItemSearch(e.target.value)}
+                placeholder="Filtrar concepto, titular, CBU..."
+                className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 w-52 focus:outline-none focus:ring-2 focus:ring-ecar-blue/30"
+              />
+            </div>
+          </div>
         )}
       </div>
 
@@ -457,7 +552,7 @@ const PaymentDetail: React.FC<{ payment: any; onBack: () => void }> = ({ payment
                 </tr>
               </thead>
               <tbody>
-                {items.map(item => {
+                {visibleItems.map(item => {
                   const isPartial = item.pagado && Number(item.resto) > 0;
                   return (
                     <tr key={item.id} className={`${isPartial ? 'bg-amber-50/40' : item.pagado ? 'bg-emerald-50/30' : ''}`}>
@@ -582,7 +677,7 @@ const PaymentPlanillaRow: React.FC<{
         for (const mi of manualItems) {
           await deleteItem.mutateAsync({ id: mi.id, payment_id: payment.id });
         }
-        useModalStore.getState().showAlert('Éxito', 'Se eliminaron los pagos semanales manteniendo intactos los pagos a trabajadores.');
+        useModalStore.getState().showToast('Pagos eliminados', 'Se eliminaron los pagos semanales manteniendo intactos los pagos a trabajadores.');
       }
       return;
     }
@@ -758,7 +853,7 @@ export const PaymentsModule: React.FC = () => {
                   onDeletePayment={async () => {
                     try {
                       await deletePayment.mutateAsync(p.id);
-                      useModalStore.getState().showAlert('Éxito', 'La planilla de pagos fue eliminada.');
+                      useModalStore.getState().showToast('Planilla eliminada', 'La planilla de pagos fue eliminada.');
                     } catch (err: any) {
                       useModalStore.getState().showAlert('Error', err?.message || 'No se pudo eliminar la planilla.');
                     }

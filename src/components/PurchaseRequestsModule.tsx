@@ -10,7 +10,7 @@ import {
   usePurchaseRequests, useCreatePurchaseRequest, useUpdatePurchaseRequest, useProjects,
   useInventoryItems,
   useDispatchPurchaseRequest, useReceivePurchaseRequest, useCreatePurchaseOrder,
-  useCreateWeeklyOrderNote,
+  useCreateWeeklyOrderNote, useWeeklyOrderNotes,
   useEmployees, useAllFuelVehicles, useCreateLogisticsDelivery
 } from '../hooks/useData';
 import { useAuth } from '../contexts/AuthContext';
@@ -56,6 +56,26 @@ export const PurchaseRequestsModule: React.FC<{ initialProjectId?: string }> = (
   const updateRequest = useUpdatePurchaseRequest();
   const createPO = useCreatePurchaseOrder();
   const createOrderNote = useCreateWeeklyOrderNote();
+  const { data: weeklyOrderNotes = [] } = useWeeklyOrderNotes();
+
+  const emittedPOsByRequestId = useMemo(() => {
+    const map = new Map<string, Array<{ po_number: string; supplier_name: string; delivery_date?: string | null }>>();
+    weeklyOrderNotes.forEach(n => {
+      if (!n.source_request_id) return;
+      const emitted = (n.purchase_orders || []).filter(po => po.status !== 'borrador' && po.supplier_name !== 'A Definir');
+      if (emitted.length > 0) {
+        map.set(
+          n.source_request_id,
+          emitted.map(po => ({
+            po_number: po.po_number,
+            supplier_name: po.supplier_name,
+            delivery_date: po.delivery_date,
+          }))
+        );
+      }
+    });
+    return map;
+  }, [weeklyOrderNotes]);
 
   const userName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || '';
 
@@ -579,6 +599,15 @@ export const PurchaseRequestsModule: React.FC<{ initialProjectId?: string }> = (
                           <Building2 size={13} className="text-ecar-blue" /> {(req.project as any)?.name}
                         </span>
                       )}
+                      {(emittedPOsByRequestId.get(req.id) || []).map(po => (
+                        <span
+                          key={po.po_number}
+                          className="text-[11px] font-mono font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-lg"
+                          title={`Proveedor: ${po.supplier_name}`}
+                        >
+                          {po.po_number}{po.delivery_date ? ` · Entrega ${po.delivery_date.split('-').reverse().join('/')}` : ''}
+                        </span>
+                      ))}
                     </div>
 
                     <div className="text-xs text-gray-500 flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
@@ -887,11 +916,10 @@ export const PurchaseRequestsModule: React.FC<{ initialProjectId?: string }> = (
                                 value={item.searchText}
                                 onChange={e => {
                                   updateItemField(idx, 'searchText', e.target.value);
-                                  updateItemField(idx, 'showDropdown', true);
+                                  updateItemField(idx, 'showDropdown', e.target.value.trim().length > 0);
                                 }}
-                                onFocus={() => updateItemField(idx, 'showDropdown', true)}
                                 className="w-full px-3 py-1.5 border rounded-lg bg-white"
-                                placeholder="Buscar en catálogo..."
+                                placeholder="Escribí para buscar en catálogo..."
                               />
                               {item.showDropdown && (
                                 <div className="absolute top-full left-0 right-0 mt-1 bg-white border rounded-xl shadow-xl z-50 max-h-44 overflow-y-auto divide-y">

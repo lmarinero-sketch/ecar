@@ -3,8 +3,9 @@ import {
   HardHat, Search, Download, Users, Plus,
   ChevronDown, ChevronUp, Edit2, BarChart3,
   TableProperties, TrendingUp, Crown, Banknote,
-  Check, Trash2, X, Calendar, ChevronRight, Copy, Zap
+  Check, Trash2, X, Calendar, ChevronRight, Copy, Zap, FileSpreadsheet
 } from 'lucide-react';
+import { exportEcarExcel } from '../lib/ecarExcelExport';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip } from 'recharts';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -396,7 +397,7 @@ const PaymentManagementTab: React.FC = () => {
                   onDeletePayment={async () => {
                     try {
                       await deletePayment.mutateAsync(p.id);
-                      useModalStore.getState().showAlert('Éxito', 'La planilla de pagos fue eliminada.');
+                      useModalStore.getState().showToast('Planilla eliminada', 'La planilla de pagos fue eliminada.');
                     } catch (err: any) {
                       useModalStore.getState().showAlert('Error', err?.message || 'No se pudo eliminar la planilla.');
                     }
@@ -443,7 +444,7 @@ const PaymentWeekRow: React.FC<{ payment: any; hideIfOtherOnly?: boolean; onClic
         for (const wi of workerItems) {
           await deleteItem.mutateAsync({ id: wi.id, payment_id: payment.id });
         }
-        useModalStore.getState().showAlert('Éxito', 'Se eliminaron los pagos a trabajadores de esta semana sin afectar Control de Pagos Semanales.');
+        useModalStore.getState().showToast('Pagos eliminados', 'Se eliminaron los pagos a trabajadores de esta semana sin afectar Control de Pagos Semanales.');
       }
       return;
     }
@@ -877,6 +878,51 @@ const PaymentDetailView: React.FC<{ paymentId: string; payment?: any; onBack: ()
     doc.save(`Orden_Pago_Trabajadores_${paymentId.slice(0, 8)}.pdf`);
   };
 
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pendientes' | 'pagados'>('all');
+  const [workerSearch, setWorkerSearch] = useState('');
+
+  const visibleWorkerItems = useMemo(() => {
+    const q = workerSearch.trim().toLowerCase();
+    return workerItems.filter((it: any) => {
+      if (statusFilter === 'pendientes' && it.pagado) return false;
+      if (statusFilter === 'pagados' && !it.pagado) return false;
+      if (!q) return true;
+      return `${it.titular_cuenta || ''} ${it.alias_cbu || ''} ${it.observaciones || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [workerItems, statusFilter, workerSearch]);
+
+  const handleExportExcel = () => {
+    const rows = visibleWorkerItems.map((it: any, idx: number) => ({
+      n: idx + 1,
+      trabajador: (it.titular_cuenta || 'SIN NOMBRE').toUpperCase(),
+      alias_cbu: it.alias_cbu || '—',
+      monto: Number(it.monto) || 0,
+      estado: it.pagado ? 'PAGADO' : 'PENDIENTE',
+      observaciones: it.observaciones || '—',
+    }));
+    void exportEcarExcel({
+      fileName: `Pago_Trabajadores_ECAR_${payment?.payment_date || paymentId.slice(0, 8)}.xlsx`,
+      sheetName: 'Pago Trabajadores',
+      title: `Pago a Trabajadores — Semana ${payment?.payment_date || ''}`,
+      subtitle: `Responsable: ${payment?.responsible || 'N/A'} · ${rows.length} operarios`,
+      columns: [
+        { header: 'N°', key: 'n', width: 8, align: 'center' },
+        { header: 'Trabajador / Operario', key: 'trabajador', width: 32 },
+        { header: 'Alias / CBU', key: 'alias_cbu', width: 28 },
+        { header: 'Monto a Transferir ($)', key: 'monto', width: 20, numFmt: '$ #,##0.00' },
+        { header: 'Estado', key: 'estado', width: 13, align: 'center' },
+        { header: 'Observación', key: 'observaciones', width: 30 },
+      ],
+      rows,
+      totalsRow: {
+        trabajador: 'TOTAL A TRANSFERIR',
+        monto: visibleWorkerItems.reduce((s: number, it: any) => s + Number(it.monto || 0), 0),
+      },
+    });
+  };
+
   return (
     <div className="space-y-4">
       {/* Header */}
@@ -902,6 +948,14 @@ const PaymentDetailView: React.FC<{ paymentId: string; payment?: any; onBack: ()
           )}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={visibleWorkerItems.length === 0}
+            className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+          >
+            <FileSpreadsheet size={14} /> Excel
+          </button>
           <button onClick={exportPDF} className="btn-secondary text-xs py-2 px-3 flex items-center gap-1.5 cursor-pointer">
             <Download size={14} /> PDF
           </button>
@@ -934,6 +988,40 @@ const PaymentDetailView: React.FC<{ paymentId: string; payment?: any; onBack: ()
         </div>
       </div>
 
+      {/* Quick filter bar */}
+      {workerItems.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center bg-slate-100 p-1 rounded-xl gap-0.5 text-xs">
+            {([
+              { id: 'all', label: `Todos (${workerItems.length})` },
+              { id: 'pendientes', label: `Pendientes (${workerItems.length - pagados})` },
+              { id: 'pagados', label: `Pagados (${pagados})` },
+            ] as const).map(f => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setStatusFilter(f.id)}
+                className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${
+                  statusFilter === f.id ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <div className="relative">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={workerSearch}
+              onChange={e => setWorkerSearch(e.target.value)}
+              placeholder="Buscar trabajador o alias..."
+              className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 w-56 focus:outline-none focus:ring-2 focus:ring-ecar-blue/30"
+            />
+          </div>
+        </div>
+      )}
+
       {/* Items Table */}
       <div className="light-card overflow-hidden">
         {isLoading ? (
@@ -959,7 +1047,7 @@ const PaymentDetailView: React.FC<{ paymentId: string; payment?: any; onBack: ()
                 </tr>
               </thead>
               <tbody>
-                {workerItems.map((item: any, i: number) => (
+                {visibleWorkerItems.map((item: any, i: number) => (
                   <tr key={item.id} className={`border-b border-gray-100 hover:bg-gray-50 transition-colors ${item.pagado ? 'bg-emerald-50/30' : ''}`}>
                     <td className="px-3 py-2.5 text-center text-xs text-gray-500 font-mono">{i + 1}</td>
                     <td className="px-3 py-2.5">

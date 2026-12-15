@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ClipboardList,
   Plus,
@@ -44,7 +44,10 @@ import type {
 } from '../lib/types';
 import { ClinicalPagination } from './common/ClinicalPagination';
 import { PurchaseOrderDetailModal } from './common/PurchaseOrderDetailModal';
+import { OrderNoteWorkflowStepper } from './common/OrderNoteWorkflowStepper';
 import { exportPurchaseOrderPdf } from '../lib/orderPdfExport';
+
+const LOCAL_DRAFT_STORAGE_KEY = 'ecar_weekly_order_note_unsaved_draft_v1';
 
 interface WeeklyOrderNotesModuleProps {
   onNavigate?: (moduleId: string) => void;
@@ -286,10 +289,26 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
     return filteredNotes.slice(start, start + 50);
   }, [filteredNotes, page]);
 
-  // Open new draft
+  // Open new draft (auto-restores unsaved local backup if present)
   const handleStartNewNote = () => {
     const d = getMondayAndSunday();
     setActiveNoteId(null);
+    setDeletedItemIds([]);
+    try {
+      const savedRaw = localStorage.getItem(LOCAL_DRAFT_STORAGE_KEY);
+      if (savedRaw) {
+        const parsed = JSON.parse(savedRaw);
+        if (parsed?.header && Array.isArray(parsed?.rows) && parsed.rows.length > 0) {
+          setHeader(parsed.header);
+          setRows(parsed.rows);
+          setView('editor');
+          toast.success('Se recuperó tu borrador local no guardado.');
+          return;
+        }
+      }
+    } catch {
+      // ignore malformed draft
+    }
     setHeader({
       project_id: '',
       sector_label: 'LOGÍSTICA / PAÑOL',
@@ -302,9 +321,20 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
       notes: '',
     });
     setRows([createEmptyRow()]);
-    setDeletedItemIds([]);
     setView('editor');
   };
+
+  // Persist unsaved new draft automatically in localStorage so closing tab never loses work
+  useEffect(() => {
+    if (view !== 'editor' || activeNoteId) return;
+    const hasContent = rows.some(r => r.description.trim() !== '');
+    if (!hasContent) return;
+    try {
+      localStorage.setItem(LOCAL_DRAFT_STORAGE_KEY, JSON.stringify({ header, rows }));
+    } catch {
+      // ignore quota errors
+    }
+  }, [view, activeNoteId, header, rows]);
 
   // Open existing draft for editing
   const handleEditDraft = (note: WeeklyOrderNote) => {
@@ -396,6 +426,11 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
         });
         currentId = created.id;
         setActiveNoteId(created.id);
+        try {
+          localStorage.removeItem(LOCAL_DRAFT_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
       } else {
         await saveDraft.mutateAsync({
           noteId: currentId,
@@ -635,6 +670,8 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
             ECAR &rsaquo; Ger. Logística &rsaquo; <span className="font-semibold text-slate-800">Nota de Pedido Semanal</span>
           </div>
         </div>
+
+        <OrderNoteWorkflowStepper currentStep={1} />
 
         {/* Clinical Dark Banner (matching reference workflow) */}
         <div className="rounded-xl bg-slate-900 text-white p-6 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -1271,6 +1308,18 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
             ECAR &rsaquo; Ger. Logística &rsaquo; <span className="font-semibold text-slate-800">Resultado de la nota</span>
           </div>
         </div>
+
+        <OrderNoteWorkflowStepper
+          currentStep={
+            activeNote.status === 'por_revisar'
+              ? 2
+              : activeNote.status === 'en_revision'
+                ? 3
+                : emittedPOs.length === 0 && draftPOs.length > 0
+                  ? 4
+                  : 5
+          }
+        />
 
         {/* Dark Header Banner */}
         <div className="rounded-xl bg-slate-900 text-white p-6 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">

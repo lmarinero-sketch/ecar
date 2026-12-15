@@ -40,6 +40,7 @@ import type {
 } from '../lib/types';
 import { ClinicalPagination } from './common/ClinicalPagination';
 import { PurchaseOrderDetailModal } from './common/PurchaseOrderDetailModal';
+import { OrderNoteWorkflowStepper } from './common/OrderNoteWorkflowStepper';
 import { exportPurchaseOrderPdf } from '../lib/orderPdfExport';
 
 interface PurchasesInboxModuleProps {
@@ -680,6 +681,8 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
           </div>
         </div>
 
+        <OrderNoteWorkflowStepper currentStep={4} />
+
         {/* Dark Banner */}
         <div className="rounded-xl bg-slate-900 text-white p-6 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div className="space-y-1.5">
@@ -1066,6 +1069,8 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
             <span className="font-semibold text-slate-800">Revisión por ítem</span>
           </div>
         </div>
+
+        <OrderNoteWorkflowStepper currentStep={noteHasEmittedPOs ? 5 : 3} />
 
         {/* Dark Header Banner */}
         <div className="rounded-xl bg-slate-900 text-white p-6 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -1472,6 +1477,8 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
     <div className="space-y-5">
       {noticeBanner}
       <PurchaseOrderDetailModal po={activePOModal} onClose={() => setActivePOModal(null)} />
+
+      <OrderNoteWorkflowStepper currentStep={2} />
 
       {/* Dark Clinical Banner */}
       <div className="rounded-xl bg-slate-900 text-white p-6 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">

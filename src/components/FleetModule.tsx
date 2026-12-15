@@ -2,8 +2,10 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
   Truck, Wrench, Fuel, ArrowLeft, Plus, X, Save, AlertTriangle,
   Gauge, Shield, FileText, CheckCircle2, Clock, Bell, Edit2, ClipboardCheck,
-  Trash2, Navigation, Users, QrCode, ChevronDown, ChevronRight, Search, Droplets
+  Trash2, Navigation, Users, QrCode, ChevronDown, ChevronRight, Search, Droplets, FileSpreadsheet
 } from 'lucide-react';
+import { exportEcarExcel } from '../lib/ecarExcelExport';
+import { ClinicalPagination } from './common/ClinicalPagination';
 import { useImplementationStore } from '../store/useImplementationStore';
 import { FuelModule } from './FuelModule';
 import { VehicleDailyReportModule } from './VehicleDailyReportModule';
@@ -126,6 +128,7 @@ export const FleetModule: React.FC = () => {
   const [view, setView] = useState<FleetView>(initialView);
   const [vehicleFilter, setVehicleFilter] = useState<VehicleListFilter>(initialFilter);
   const [vehicleSearch, setVehicleSearch] = useState('');
+  const [vehiclePage, setVehiclePage] = useState(1);
 
   const { data: vehicles = [], isLoading } = useFuelVehicles();
   const { data: maintenanceOrders = [] } = useFleetMaintenanceOrders();
@@ -462,7 +465,7 @@ export const FleetModule: React.FC = () => {
         vehicle_condition: 'operativo',
       });
       setCompleteModalVehicle(null);
-      useModalStore.getState().showAlert(
+      useModalStore.getState().showToast(
         'Mantenimiento Registrado',
         `Se confirmó el service de ${v.code} con fecha ${completeDate} y la unidad quedó operativa.`
       );
@@ -999,11 +1002,64 @@ export const FleetModule: React.FC = () => {
                 <input
                   type="text"
                   value={vehicleSearch}
-                  onChange={e => setVehicleSearch(e.target.value)}
+                  onChange={e => { setVehicleSearch(e.target.value); setVehiclePage(1); }}
                   placeholder="Buscar código, patente, marca..."
                   className="pl-8 pr-3 py-1.5 border border-gray-300 rounded-xl text-xs bg-white w-56"
                 />
               </div>
+              <button
+                type="button"
+                disabled={filteredVehicles.length === 0}
+                onClick={() => {
+                  const rows = filteredVehicles.map(v => {
+                    const mc = checkVehicleMaintenance(v);
+                    return {
+                      codigo: v.code,
+                      descripcion: v.description,
+                      tipo: v.vehicle_type || '—',
+                      marca_modelo: `${v.brand || ''} ${v.model || ''}`.trim() || '—',
+                      anio: v.year || '—',
+                      patente: v.plate || '—',
+                      estado: v.vehicle_condition === 'fuera_de_servicio' ? 'Fuera de servicio' : 'Operativo',
+                      lectura: v.tracking_type === 'hours'
+                        ? (v.current_hours != null ? `${v.current_hours} hs` : '—')
+                        : (v.current_km != null ? `${v.current_km} km` : '—'),
+                      prox_service: mc.summary || '—',
+                      estado_service: mc.isOverdue ? 'VENCIDO' : mc.isSoon ? 'PRÓXIMO' : 'OK',
+                      seguro: v.insurance_expiry || '—',
+                      vtv: v.vtv_expiry || '—',
+                      chofer: v.default_driver || '—',
+                      combustible: v.preferred_fuel || '—',
+                    };
+                  });
+                  void exportEcarExcel({
+                    fileName: `Flota_ECAR_${new Date().toISOString().slice(0, 10)}.xlsx`,
+                    sheetName: 'Flota Vehicular',
+                    title: 'Flota y Maquinaria — Gerencia de Logística',
+                    subtitle: `Filtro: ${FILTER_LABELS[vehicleFilter]} · ${rows.length} unidades`,
+                    columns: [
+                      { header: 'Código', key: 'codigo', width: 14, align: 'center' },
+                      { header: 'Descripción', key: 'descripcion', width: 28 },
+                      { header: 'Tipo', key: 'tipo', width: 14, align: 'center' },
+                      { header: 'Marca / Modelo', key: 'marca_modelo', width: 22 },
+                      { header: 'Año', key: 'anio', width: 8, align: 'center' },
+                      { header: 'Patente', key: 'patente', width: 13, align: 'center' },
+                      { header: 'Estado', key: 'estado', width: 16, align: 'center' },
+                      { header: 'Odóm. / Horóm.', key: 'lectura', width: 16, align: 'right' },
+                      { header: 'Próx. Service', key: 'prox_service', width: 22 },
+                      { header: 'Alerta Service', key: 'estado_service', width: 14, align: 'center' },
+                      { header: 'Venc. Seguro', key: 'seguro', width: 14, align: 'center' },
+                      { header: 'Venc. VTV', key: 'vtv', width: 14, align: 'center' },
+                      { header: 'Chofer Habitual', key: 'chofer', width: 22 },
+                      { header: 'Combustible', key: 'combustible', width: 14, align: 'center' },
+                    ],
+                    rows,
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-40 shadow-xs transition-colors cursor-pointer"
+              >
+                <FileSpreadsheet size={14} /> Excel
+              </button>
               <button onClick={() => setShowNew(true)} className="btn-primary cursor-pointer">
                 <Plus size={16} /> Nuevo Vehículo
               </button>
@@ -1026,7 +1082,7 @@ export const FleetModule: React.FC = () => {
                 )}
               </div>
             ) : (
-              filteredVehicles.map(v => {
+              filteredVehicles.slice((vehiclePage - 1) * 50, vehiclePage * 50).map(v => {
                 const isBatan = isBatanUnit(v);
                 const maintCheck = checkVehicleMaintenance(v);
                 const overdue = !isBatan && maintCheck.isOverdue;
@@ -1111,11 +1167,11 @@ export const FleetModule: React.FC = () => {
                                 const newCondition = isFuera ? 'fuera_de_servicio' : 'operativo';
                                 try {
                                   await updateVehicle.mutateAsync({ id: v.id, vehicle_condition: newCondition });
-                                  useModalStore.getState().showAlert(
-                                    'Estado de Unidad Actualizado',
+                                  useModalStore.getState().showToast(
+                                    'Estado Actualizado',
                                     isFuera
-                                      ? `🔴 La unidad ${v.code} fue marcada como FUERA DE SERVICIO.`
-                                      : `🟢 La unidad ${v.code} se habilitó como OPERATIVA (En Servicio).`
+                                      ? `La unidad ${v.code} fue marcada como FUERA DE SERVICIO.`
+                                      : `La unidad ${v.code} se habilitó como OPERATIVA.`
                                   );
                                 } catch (err: any) {
                                   useModalStore.getState().showAlert('Error', err?.message || 'No se pudo cambiar el estado.');
@@ -1524,6 +1580,13 @@ export const FleetModule: React.FC = () => {
               })
             )}
           </div>
+          <ClinicalPagination
+            currentPage={vehiclePage}
+            totalItems={filteredVehicles.length}
+            pageSize={50}
+            onPageChange={setVehiclePage}
+            itemLabel="unidades"
+          />
         </div>
 
         {/* Modal Nuevo Vehículo */}

@@ -9,7 +9,7 @@ import {
   PanelLeftClose, PanelLeftOpen, Search, ChevronRight, HardHat, Fuel,  Rocket,
   GraduationCap, KeyRound, Save, CheckCircle2, AlertCircle, Banknote,
   Activity, BookOpen, FileText, PieChart, Mail, Building2, Globe, ShieldCheck,
-  Moon, Sun, Wrench, ArrowLeft, ClipboardList, Inbox
+  Moon, Sun, Wrench, ArrowLeft, ClipboardList, Inbox, WifiOff
 } from 'lucide-react';
 import { usePurchaseRequests, useFuelLoads, useWeeklyOrderNotes } from '../hooks/useData';
 import type { ModuleId } from '../lib/types';
@@ -279,6 +279,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const [expandedSections, setExpandedSections] = useState<Record<number, boolean>>({});
   const [subView, setSubView] = useState<{ label: string; onBack: () => void } | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [showAlerts, setShowAlerts] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   useEffect(() => {
     const onGlobalKeyDown = (e: KeyboardEvent) => {
@@ -297,9 +310,36 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   const { data: weeklyOrderNotes = [] } = useWeeklyOrderNotes();
   const pendingInboxNotes = weeklyOrderNotes.filter(n => n.status === 'por_revisar').length;
+  const recentEmittedNotes = useMemo(() => {
+    const weekAgo = Date.now() - 7 * 86400000;
+    return weeklyOrderNotes.filter(n => {
+      const hasEmitted = (n.purchase_orders || []).some(po => po.status !== 'borrador' && po.supplier_name !== 'A Definir');
+      const ts = n.closed_at ? new Date(n.closed_at).getTime() : 0;
+      return hasEmitted && ts >= weekAgo;
+    }).length;
+  }, [weeklyOrderNotes]);
 
   const { data: fuelLoads = [] } = useFuelLoads();
   const unseenFuelReqs = fuelLoads.filter(l => l.workflow_status === 'requested' && !seenFuelRequests.includes(l.id)).length;
+
+  const roleAlerts = useMemo(() => {
+    const list: Array<{ id: string; label: string; count: number; target: ModuleId; color: string }> = [];
+    if (pendingInboxNotes > 0 && !isModuleHidden('purchases_inbox')) {
+      list.push({ id: 'inbox', label: 'Pedidos por revisar (Compras)', count: pendingInboxNotes, target: 'purchases_inbox', color: 'text-amber-600 bg-amber-50' });
+    }
+    if (recentEmittedNotes > 0 && !isModuleHidden('weekly_order_notes')) {
+      list.push({ id: 'notes', label: 'Notas con OC emitida (últimos 7d)', count: recentEmittedNotes, target: 'weekly_order_notes', color: 'text-emerald-700 bg-emerald-50' });
+    }
+    if (pendingRequests > 0 && !isModuleHidden('purchase_requests')) {
+      list.push({ id: 'reqs', label: 'Pedidos de Obra pendientes', count: pendingRequests, target: 'purchase_requests', color: 'text-ecar-blue bg-blue-50' });
+    }
+    if (unseenFuelReqs > 0 && !isModuleHidden('fuel') && hasModule('fuel')) {
+      list.push({ id: 'fuel', label: 'Solicitudes de Combustible', count: unseenFuelReqs, target: 'fuel', color: 'text-rose-600 bg-rose-50' });
+    }
+    return list;
+  }, [pendingInboxNotes, recentEmittedNotes, pendingRequests, unseenFuelReqs, isModuleHidden, hasModule]);
+
+  const totalAlertsCount = roleAlerts.reduce((s, a) => s + a.count, 0);
 
   // Listen to module sub-view navigation events for 3rd-level breadcrumb & deterministic back button
   useEffect(() => {
@@ -668,6 +708,70 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Offline indicator pill */}
+            {!isOnline && (
+              <span
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-[11px] font-bold"
+                title="Sin conexión a internet — los borradores locales se conservan"
+              >
+                <WifiOff size={13} /> Sin conexión
+              </span>
+            )}
+
+            {/* Role-aware Notification Bell */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowAlerts(prev => !prev)}
+                className="relative p-2 rounded-lg border border-slate-200/80 dark:border-slate-700/60 bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 hover:text-ecar-blue transition-colors cursor-pointer"
+                title="Centro de alertas pendientes"
+              >
+                <Bell size={15} />
+                {totalAlertsCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-extrabold flex items-center justify-center tabular-nums">
+                    {totalAlertsCount > 99 ? '99+' : totalAlertsCount}
+                  </span>
+                )}
+              </button>
+
+              {showAlerts && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setShowAlerts(false)} />
+                  <div className="absolute right-0 mt-2 w-72 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 shadow-xl z-40 overflow-hidden">
+                    <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-100">Pendientes de tu área</span>
+                      <span className="text-[10px] font-bold text-slate-400 tabular-nums">{totalAlertsCount} total</span>
+                    </div>
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-72 overflow-y-auto">
+                      {roleAlerts.length === 0 ? (
+                        <div className="p-5 text-center text-xs text-slate-400">
+                          <CheckCircle2 size={20} className="mx-auto mb-1.5 text-emerald-500" />
+                          Sin alertas pendientes en tus módulos.
+                        </div>
+                      ) : (
+                        roleAlerts.map(a => (
+                          <button
+                            key={a.id}
+                            type="button"
+                            onClick={() => {
+                              setShowAlerts(false);
+                              handleSelect(a.target);
+                            }}
+                            className="w-full px-3.5 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                          >
+                            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">{a.label}</span>
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums shrink-0 ${a.color}`}>
+                              {a.count}
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
             {/* Search bar / Command Palette ⌘K */}
             <button
               type="button"

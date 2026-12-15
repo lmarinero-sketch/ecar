@@ -751,7 +751,16 @@ const LoadsTab: React.FC<{
   const handleVehicleCode = (code: string) => {
     const v = vehicles.find(x => x.code === code);
     if (v) {
-      setForm(f => ({ ...f, vehicle_code: code, vehicle_id: v.id, vehicle_description: v.description, plate: v.plate || '', vehicle_type: v.vehicle_type, fuel_type: formFuelCustom ? f.fuel_type : (v.preferred_fuel || f.fuel_type || 'Diesel Premium / V-Power') }));
+      setForm(f => ({
+        ...f,
+        vehicle_code: code,
+        vehicle_id: v.id,
+        vehicle_description: v.description,
+        plate: v.plate || '',
+        vehicle_type: v.vehicle_type,
+        fuel_type: formFuelCustom ? f.fuel_type : (v.preferred_fuel || f.fuel_type || 'Diesel Premium / V-Power'),
+        driver_name: (!f.driver_name || f.driver_name === user?.email) && v.default_driver ? v.default_driver : f.driver_name,
+      }));
     } else {
       setForm(f => ({ ...f, vehicle_code: code }));
     }
@@ -1134,6 +1143,37 @@ const LoadsTab: React.FC<{
               <input value={form.remito_number || ''} onChange={e => setForm(f => ({ ...f, remito_number: e.target.value }))} className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm bg-white" />
             </div>
           </div>
+
+          {/* Validación preventiva inteligente: capacidad de tanque y referencia de unidad */}
+          {(() => {
+            const selV = vehicles.find(x => x.code === form.vehicle_code || x.id === form.vehicle_id);
+            if (!selV || isBatanDest) return null;
+            const cap = Number(selV.tank_capacity_liters) || 0;
+            const litersVal = Number(form.liters) || 0;
+            const overTank = cap > 0 && litersVal > cap;
+            const refLabel = selV.tracking_type === 'hours'
+              ? (selV.current_hours != null ? `Último horómetro: ${selV.current_hours.toLocaleString('es-AR')} hs` : null)
+              : (selV.current_km != null ? `Último odómetro: ${selV.current_km.toLocaleString('es-AR')} km` : null);
+            return (
+              <div className="space-y-2">
+                {(refLabel || cap > 0) && (
+                  <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 flex flex-wrap items-center gap-3">
+                    <span className="font-bold text-slate-800">{selV.code} · {selV.description}</span>
+                    {refLabel && <span className="font-mono text-ecar-blue font-semibold">{refLabel}</span>}
+                    {cap > 0 && <span className="font-mono text-slate-500">Tanque: {cap} L</span>}
+                  </div>
+                )}
+                {overTank && (
+                  <div className="bg-amber-50 border border-amber-300 text-amber-900 p-2.5 rounded-xl text-xs flex items-start gap-2">
+                    <AlertTriangle size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Atención de capacidad:</strong> los <strong>{litersVal} L</strong> ingresados superan la capacidad nominal del tanque de <strong>{selV.code} ({cap} L)</strong>. Verificá el ticket antes de guardar.
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           <div>
             <label className="text-xs font-bold text-gray-500">Observaciones</label>
