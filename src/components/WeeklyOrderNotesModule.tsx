@@ -20,6 +20,7 @@ import {
   Package,
   FileSignature,
   FileDown,
+  FileSpreadsheet,
 } from 'lucide-react';
 import {
   useWeeklyOrderNotes,
@@ -46,6 +47,7 @@ import { ClinicalPagination } from './common/ClinicalPagination';
 import { PurchaseOrderDetailModal } from './common/PurchaseOrderDetailModal';
 import { OrderNoteWorkflowStepper } from './common/OrderNoteWorkflowStepper';
 import { exportPurchaseOrderPdf } from '../lib/orderPdfExport';
+import { exportWeeklyOrderNoteExcel, exportWeeklyOrderNotePdf } from '../lib/weeklyOrderNoteExport';
 
 const LOCAL_DRAFT_STORAGE_KEY = 'ecar_weekly_order_note_unsaved_draft_v1';
 
@@ -1461,11 +1463,29 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
                 {activeNote.sector_label} · Solicitante: {activeNote.requester_name} · Destino: {activeNote.destination}
               </p>
             </div>
-            {activeNote.reviewed_by && (
-              <span className="text-xs text-slate-500">
-                Revisado por <strong className="text-slate-700">{activeNote.reviewed_by}</strong>
-              </span>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {activeNote.reviewed_by && (
+                <span className="text-xs text-slate-500 mr-2">
+                  Revisado por <strong className="text-slate-700">{activeNote.reviewed_by}</strong>
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => void exportWeeklyOrderNoteExcel(activeNote)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 shadow-2xs transition-colors"
+                title="Descargar Nota de Pedido en Excel corporativo ECAR"
+              >
+                <FileSpreadsheet size={13} /> Excel
+              </button>
+              <button
+                type="button"
+                onClick={() => void exportWeeklyOrderNotePdf(activeNote)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold hover:bg-slate-900 shadow-2xs transition-colors"
+                title="Descargar o imprimir Nota de Pedido en PDF"
+              >
+                <FileDown size={13} /> PDF
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto">

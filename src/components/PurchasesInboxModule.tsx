@@ -19,6 +19,7 @@ import {
   Save,
   Send,
   Building2,
+  FileSpreadsheet,
 } from 'lucide-react';
 import {
   useWeeklyOrderNotes,
@@ -42,6 +43,7 @@ import { ClinicalPagination } from './common/ClinicalPagination';
 import { PurchaseOrderDetailModal } from './common/PurchaseOrderDetailModal';
 import { OrderNoteWorkflowStepper } from './common/OrderNoteWorkflowStepper';
 import { exportPurchaseOrderPdf } from '../lib/orderPdfExport';
+import { exportWeeklyOrderNoteExcel, exportWeeklyOrderNotePdf } from '../lib/weeklyOrderNoteExport';
 
 interface PurchasesInboxModuleProps {
   onNavigate?: (moduleId: string) => void;
@@ -1213,16 +1215,34 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                 Con el ojo ves el presupuesto adjunto (y lo descargás). Ajustá cantidad o precio si hace falta: el valor original queda registrado. Rechazar exige motivo.
               </p>
             </div>
-            {!isClosed && pendingItems.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                disabled={approveAllPending.isPending}
-                onClick={handleApproveAllPending}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-bold hover:bg-emerald-100 disabled:opacity-50 shrink-0 transition-colors"
+                onClick={() => void exportWeeklyOrderNoteExcel(selectedNote)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 shadow-2xs transition-colors"
+                title="Descargar Nota de Pedido en Excel corporativo ECAR"
               >
-                <CheckCheck size={14} /> Aprobar todos los pendientes ({pendingItems.length})
+                <FileSpreadsheet size={14} /> Excel
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => void exportWeeklyOrderNotePdf(selectedNote)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 text-white text-xs font-bold hover:bg-slate-900 shadow-2xs transition-colors"
+                title="Descargar o imprimir Nota de Pedido en PDF"
+              >
+                <FileDown size={14} /> PDF
+              </button>
+              {!isClosed && pendingItems.length > 0 && (
+                <button
+                  type="button"
+                  disabled={approveAllPending.isPending}
+                  onClick={handleApproveAllPending}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-bold hover:bg-emerald-100 disabled:opacity-50 transition-colors"
+                >
+                  <CheckCheck size={14} /> Aprobar todos los pendientes ({pendingItems.length})
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="overflow-x-auto">
