@@ -6056,11 +6056,17 @@ export function useEmitOrderNotePurchaseOrders() {
 
       const groups = Array.from(groupsMap.values());
       const createdPOs: PurchaseOrder[] = [];
+      const existingEmittedCount = (note.purchase_orders || []).filter(
+        po => po.status !== 'borrador' && po.supplier_name !== 'A Definir'
+      ).length;
 
       // 3. Create 1 emitted PurchaseOrder per supplier group & link items
       for (let idx = 0; idx < groups.length; idx++) {
         const g = groups[idx];
-        const suffix = groups.length > 1 ? `-${String.fromCharCode(65 + idx)}` : '';
+        const needsSuffix = existingEmittedCount > 0 || groups.length > 1;
+        const suffix = needsSuffix
+          ? `-${String.fromCharCode(65 + existingEmittedCount + idx)}`
+          : '';
         const poNumber = `OC-${note.code}${suffix}`;
 
         const poItems = g.items.map(it => {
@@ -6129,10 +6135,17 @@ export function useEmitOrderNotePurchaseOrders() {
         if (linkErr) throw linkErr;
       }
 
-      // 4. Close the weekly order note with final status & delivery/payment metadata
+      // 4. Update note status: if items remain pending or approved-without-OC, keep open as 'parcial'
+      const emittedItemIdSet = new Set(assignments.map(a => a.item.id));
       const allItems = note.items || [];
       const rejectedCount = allItems.filter(i => i.decision === 'rechazado').length;
-      const finalStatus: WeeklyOrderNote['status'] = rejectedCount > 0 ? 'parcial' : 'aprobada';
+      const remainingUnresolvedCount = allItems.filter(i => {
+        if (i.decision === 'pendiente') return true;
+        if (i.decision === 'aprobado' && !i.purchase_order_id && !emittedItemIdSet.has(i.id)) return true;
+        return false;
+      }).length;
+      const finalStatus: WeeklyOrderNote['status'] =
+        remainingUnresolvedCount > 0 || rejectedCount > 0 ? 'parcial' : 'aprobada';
 
       const { error: updNoteErr } = await supabase
         .from('weekly_order_notes')
@@ -6140,8 +6153,8 @@ export function useEmitOrderNotePurchaseOrders() {
           status: finalStatus,
           reviewed_by: params.emittedBy,
           reviewed_at: note.reviewed_at || now,
-          closed_at: now,
-          generated_po_id: createdPOs[0]?.id || null,
+          closed_at: remainingUnresolvedCount > 0 ? null : now,
+          generated_po_id: note.generated_po_id || createdPOs[0]?.id || null,
           delivery_date: params.deliveryDate || null,
           delivery_location: params.deliveryLocation.trim() || note.destination || 'Pañol Central',
           payment_condition: params.paymentCondition.trim() || 'Cuenta corriente 30 días',
@@ -6165,6 +6178,45 @@ export function useEmitOrderNotePurchaseOrders() {
       qc.invalidateQueries({ queryKey: ['weekly_order_notes'] });
       qc.invalidateQueries({ queryKey: ['purchase_orders'] });
       qc.invalidateQueries({ queryKey: ['purchase_requests'] });
+    },
+  });
+}
+
+export function useUpdateOrderNoteItemNotes() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (params: {
+      noteId: string;
+      noteCurrentStatus: string;
+      itemId: string;
+      purchaseNotes: string;
+      reviewedBy: string;
+    }) => {
+      const now = new Date().toISOString();
+      const { error } = await supabase
+        .from('weekly_order_note_items')
+        .update({
+          purchase_notes: params.purchaseNotes.trim() || null,
+          updated_at: now,
+        })
+        .eq('id', params.itemId);
+      if (error) throw error;
+
+      if (params.noteCurrentStatus === 'por_revisar') {
+        await supabase
+          .from('weekly_order_notes')
+          .update({
+            status: 'en_revision',
+            reviewed_by: params.reviewedBy,
+            reviewed_at: now,
+            updated_at: now,
+          })
+          .eq('id', params.noteId);
+      }
+      return true;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['weekly_order_notes'] });
     },
   });
 }

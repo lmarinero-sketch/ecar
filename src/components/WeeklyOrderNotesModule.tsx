@@ -164,6 +164,52 @@ function formatDateAR(iso?: string | null): string {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
+type PendingNoteItemInfo = {
+  item: WeeklyOrderNoteItem;
+  requestedQty: number;
+  boughtQty: number;
+  pendingQty: number;
+  statusLabel: string;
+};
+
+function getPendingItemsForNote(note: WeeklyOrderNote): PendingNoteItemInfo[] {
+  if (note.status === 'borrador') return [];
+  const items = note.items || [];
+  const list: PendingNoteItemInfo[] = [];
+
+  for (const it of items) {
+    const reqQty = Number(it.requested_qty) || 0;
+    const appQty = Number(it.approved_qty ?? reqQty) || 0;
+
+    if (it.decision === 'pendiente') {
+      list.push({
+        item: it,
+        requestedQty: reqQty,
+        boughtQty: 0,
+        pendingQty: reqQty,
+        statusLabel: 'Pendiente en Compras',
+      });
+    } else if (it.decision === 'aprobado' && !it.purchase_order_id) {
+      list.push({
+        item: it,
+        requestedQty: reqQty,
+        boughtQty: 0,
+        pendingQty: appQty > 0 ? appQty : reqQty,
+        statusLabel: 'Aprobado · Falta emitir OC',
+      });
+    } else if (it.decision === 'aprobado' && it.purchase_order_id && appQty + 0.0001 < reqQty) {
+      list.push({
+        item: it,
+        requestedQty: reqQty,
+        boughtQty: appQty,
+        pendingQty: Number((reqQty - appQty).toFixed(2)),
+        statusLabel: 'Compra parcial (saldo pendiente)',
+      });
+    }
+  }
+  return list;
+}
+
 export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
   onNavigate,
 }) => {
@@ -184,7 +230,7 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
 
   // List filters
-  const [statusFilter, setStatusFilter] = useState<'all' | 'borrador' | 'en_compras' | 'cerradas'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'borrador' | 'en_compras' | 'con_pendientes' | 'cerradas'>('all');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
@@ -251,10 +297,13 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
   const kpis = useMemo(() => {
     const borradores = notes.filter(n => n.status === 'borrador').length;
     const enCompras = notes.filter(n => n.status === 'por_revisar' || n.status === 'en_revision').length;
+    const conPendientes = notes.filter(n => getPendingItemsForNote(n).length > 0).length;
     const cerradas = notes.filter(
-      n => n.status === 'aprobada' || n.status === 'parcial' || n.status === 'devuelta'
+      n =>
+        (n.status === 'aprobada' || n.status === 'parcial' || n.status === 'devuelta') &&
+        getPendingItemsForNote(n).length === 0
     ).length;
-    return { borradores, enCompras, cerradas };
+    return { borradores, enCompras, conPendientes, cerradas };
   }, [notes]);
 
   const filteredNotes = useMemo(() => {
@@ -264,11 +313,13 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
       if (statusFilter === 'en_compras' && n.status !== 'por_revisar' && n.status !== 'en_revision') {
         return false;
       }
+      if (statusFilter === 'con_pendientes' && getPendingItemsForNote(n).length === 0) {
+        return false;
+      }
       if (
         statusFilter === 'cerradas' &&
-        n.status !== 'aprobada' &&
-        n.status !== 'parcial' &&
-        n.status !== 'devuelta'
+        ((n.status !== 'aprobada' && n.status !== 'parcial' && n.status !== 'devuelta') ||
+          getPendingItemsForNote(n).length > 0)
       ) {
         return false;
       }
@@ -1292,6 +1343,7 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
     const emittedTotal = emittedPOs.reduce((s, po) => s + (Number(po.total_amount) || 0), 0);
     const poById = new Map(linkedPOs.map(po => [po.id, po]));
     const statusInfo = STATUS_META[activeNote.status] || STATUS_META.borrador;
+    const pendingList = getPendingItemsForNote(activeNote);
 
     return (
       <div className="space-y-5">
@@ -1451,6 +1503,74 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
             <span>
               Los <strong>{approvedItems.length} ítem{approvedItems.length !== 1 ? 's' : ''} aprobado{approvedItems.length !== 1 ? 's' : ''}</strong> están pendientes de emisión formal de Orden de Compra por parte de Gerencia de Compras (asignación de proveedor y fecha de entrega). Apenas Compras la emita, aparecerá aquí lista para ver y descargar en PDF.
             </span>
+          </div>
+        )}
+
+        {/* Dedicated Pending Items Card (linked to original note & Obra until resolved) */}
+        {pendingList.length > 0 && (
+          <div className="bg-amber-50/80 border border-amber-300/90 rounded-xl overflow-hidden shadow-2xs">
+            <div className="px-5 py-3.5 bg-amber-100/70 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Clock size={16} className="text-amber-700 shrink-0" />
+                <div>
+                  <h2 className="text-sm font-bold text-amber-950">
+                    {pendingList.length === 1
+                      ? 'A esta nota le quedó 1 ítem pendiente de resolución'
+                      : `A esta nota le quedaron ${pendingList.length} ítems pendientes de resolución`}
+                  </h2>
+                  <p className="text-[11px] text-amber-800">
+                    Vinculados a <strong className="font-mono">{activeNote.code}</strong> · Obra / Sector:{' '}
+                    <strong>{activeNote.sector_label}</strong> (siguen activos hasta que Compras los resuelva).
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto bg-white">
+              <table className="w-full text-left border-collapse min-w-[680px]">
+                <thead>
+                  <tr className="bg-amber-50/50 border-b border-amber-200/70 text-[10px] font-bold uppercase tracking-wider text-amber-900">
+                    <th className="py-2 pl-5 pr-3">Ítem pendiente</th>
+                    <th className="py-2 px-3 text-right">Solicitado</th>
+                    <th className="py-2 px-3 text-right">Comprado</th>
+                    <th className="py-2 px-3 text-right">Cant. Pendiente</th>
+                    <th className="py-2 px-3">Situación</th>
+                    <th className="py-2 pl-3 pr-5">Comentario de Compras</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-amber-100 text-xs">
+                  {pendingList.map(p => (
+                    <tr key={p.item.id} className="hover:bg-amber-50/30">
+                      <td className="py-2.5 pl-5 pr-3 font-bold text-slate-900">
+                        {p.item.description}{' '}
+                        {p.item.measure && <span className="font-normal text-slate-500">{p.item.measure}</span>}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-slate-600 whitespace-nowrap">
+                        {p.requestedQty} {p.item.unit}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-emerald-700 font-semibold whitespace-nowrap">
+                        {p.boughtQty} {p.item.unit}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums font-extrabold text-amber-800 whitespace-nowrap">
+                        {p.pendingQty} {p.item.unit}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">
+                          {p.statusLabel}
+                        </span>
+                      </td>
+                      <td className="py-2.5 pl-3 pr-5 text-slate-700">
+                        {p.item.purchase_notes ? (
+                          <span className="font-medium">{p.item.purchase_notes}</span>
+                        ) : (
+                          <span className="text-slate-400 italic">Sin comentario de Compras</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
@@ -1654,21 +1774,37 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
       </div>
 
       {/* KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Borradores</div>
           <div className="mt-1 text-2xl font-extrabold text-slate-900 tabular-nums">{kpis.borradores}</div>
           <div className="text-xs text-slate-500 mt-0.5">en preparación por Logística</div>
         </div>
-        <div className="bg-white rounded-xl border border-amber-200/80 p-4 shadow-2xs">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700">En Compras</div>
-          <div className="mt-1 text-2xl font-extrabold text-amber-600 tabular-nums">{kpis.enCompras}</div>
+        <button
+          type="button"
+          onClick={() => {
+            setStatusFilter('con_pendientes');
+            setPage(1);
+          }}
+          className={`text-left bg-white rounded-xl border p-4 shadow-2xs transition-colors ${
+            statusFilter === 'con_pendientes'
+              ? 'border-amber-500 ring-2 ring-amber-100'
+              : 'border-amber-200/80 hover:border-amber-300'
+          }`}
+        >
+          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700">Con ítems pendientes</div>
+          <div className="mt-1 text-2xl font-extrabold text-amber-600 tabular-nums">{kpis.conPendientes}</div>
+          <div className="text-xs text-slate-500 mt-0.5">notas con saldo o ítems sin resolver</div>
+        </button>
+        <div className="bg-white rounded-xl border border-blue-200/80 p-4 shadow-2xs">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-ecar-blue">En Compras</div>
+          <div className="mt-1 text-2xl font-extrabold text-ecar-blue tabular-nums">{kpis.enCompras}</div>
           <div className="text-xs text-slate-500 mt-0.5">por revisar o en evaluación</div>
         </div>
         <div className="bg-white rounded-xl border border-emerald-200/80 p-4 shadow-2xs">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Cerradas</div>
+          <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Resueltas</div>
           <div className="mt-1 text-2xl font-extrabold text-emerald-700 tabular-nums">{kpis.cerradas}</div>
-          <div className="text-xs text-slate-500 mt-0.5">aprobadas, parciales o devueltas</div>
+          <div className="text-xs text-slate-500 mt-0.5">100% resueltas sin pendientes</div>
         </div>
       </div>
 
@@ -1679,9 +1815,10 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
             {(
               [
                 { id: 'all', label: `Todas · ${notes.length}` },
+                { id: 'con_pendientes', label: `Con pendientes · ${kpis.conPendientes}` },
                 { id: 'borrador', label: `Borradores · ${kpis.borradores}` },
                 { id: 'en_compras', label: `En Compras · ${kpis.enCompras}` },
-                { id: 'cerradas', label: `Cerradas · ${kpis.cerradas}` },
+                { id: 'cerradas', label: `Resueltas · ${kpis.cerradas}` },
               ] as const
             ).map(tab => (
               <button
@@ -1760,6 +1897,7 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
                   );
                   const quotesCount = items.reduce((s, it) => s + (it.quotes?.length || 0), 0);
                   const st = STATUS_META[n.status] || STATUS_META.borrador;
+                  const pendingItems = getPendingItemsForNote(n);
 
                   return (
                     <tr key={n.id} className="hover:bg-slate-50/70 transition-colors">
@@ -1791,11 +1929,21 @@ export const WeeklyOrderNotesModule: React.FC<WeeklyOrderNotesModuleProps> = ({
                         {formatARS(totalEst)}
                       </td>
                       <td className="py-3 px-3">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${st.badgeClass}`}
-                        >
-                          {st.label}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${st.badgeClass}`}
+                          >
+                            {st.label}
+                          </span>
+                          {pendingItems.length > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                              <Clock size={10} />
+                              {pendingItems.length === 1
+                                ? 'Quedó 1 ítem pendiente'
+                                : `Quedaron ${pendingItems.length} ítems pendientes`}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
                         {n.status === 'borrador' ? (

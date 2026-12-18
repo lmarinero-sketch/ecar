@@ -28,6 +28,7 @@ import {
   useFinalizeOrderNoteReview,
   useSaveOrderNotePODraft,
   useEmitOrderNotePurchaseOrders,
+  useUpdateOrderNoteItemNotes,
   useSuppliers,
 } from '../hooks/useData';
 import { useAuth } from '../contexts/AuthContext';
@@ -137,6 +138,7 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
   const finalizeReview = useFinalizeOrderNoteReview();
   const savePODraft = useSaveOrderNotePODraft();
   const emitPOs = useEmitOrderNotePurchaseOrders();
+  const updateItemNotes = useUpdateOrderNoteItemNotes();
 
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [subStep, setSubStep] = useState<'review' | 'generate_oc'>('review');
@@ -253,7 +255,7 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
   }, [filteredNotes, page]);
 
   const initStep04State = (note: WeeklyOrderNote) => {
-    const approved = (note.items || []).filter(i => i.decision === 'aprobado');
+    const approved = (note.items || []).filter(i => i.decision === 'aprobado' && !i.purchase_order_id);
     const nextAssignments: Record<string, SupplierAssignment> = {};
     for (const it of approved) {
       const preId = it.assigned_supplier_id || '';
@@ -393,7 +395,7 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
     if (!supId || !selectedNote) return;
     const sup = suppliers.find(s => s.id === supId);
     if (!sup) return;
-    const approved = (selectedNote.items || []).filter(i => i.decision === 'aprobado');
+    const approved = (selectedNote.items || []).filter(i => i.decision === 'aprobado' && !i.purchase_order_id);
     setSupplierAssignments(prev => {
       const next = { ...prev };
       approved.forEach(it => {
@@ -405,7 +407,7 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
 
   const handleSavePODraft = async () => {
     if (!selectedNote) return;
-    const approved = (selectedNote.items || []).filter(i => i.decision === 'aprobado');
+    const approved = (selectedNote.items || []).filter(i => i.decision === 'aprobado' && !i.purchase_order_id);
     try {
       await savePODraft.mutateAsync({
         noteId: selectedNote.id,
@@ -430,7 +432,7 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
 
   const handleEmitPOs = async () => {
     if (!selectedNote) return;
-    const approved = (selectedNote.items || []).filter(i => i.decision === 'aprobado');
+    const approved = (selectedNote.items || []).filter(i => i.decision === 'aprobado' && !i.purchase_order_id);
     if (approved.length === 0) {
       toast.error('No hay ítems aprobados para emitir.');
       return;
@@ -621,7 +623,9 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
 
   // ==================== VIEW: PASO 04 — GENERAR ORDEN DE COMPRA ====================
   if (selectedNote && subStep === 'generate_oc') {
-    const approvedItems = (selectedNote.items || []).filter(i => i.decision === 'aprobado');
+    const approvedItems = (selectedNote.items || []).filter(
+      i => i.decision === 'aprobado' && !i.purchase_order_id
+    );
     const maxPriority = approvedItems.some(i => i.priority === 'urgente')
       ? 'Urgente'
       : approvedItems.some(i => i.priority === 'alta')
@@ -1029,15 +1033,17 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
     const linkedPOs = selectedNote.purchase_orders || [];
     const emittedPOs = linkedPOs.filter(po => po.status !== 'borrador' && po.supplier_name !== 'A Definir');
     const noteHasEmittedPOs = emittedPOs.length > 0;
-    const isClosed =
-      selectedNote.status === 'aprobada' ||
-      selectedNote.status === 'parcial' ||
-      selectedNote.status === 'devuelta';
 
     const pendingItems = items.filter(i => i.decision === 'pendiente');
     const approvedItems = items.filter(i => i.decision === 'aprobado');
+    const readyToEmitItems = approvedItems.filter(i => !i.purchase_order_id);
     const changedApprovedCount = approvedItems.filter(i => i.has_changes).length;
     const rejectedItems = items.filter(i => i.decision === 'rechazado');
+    const isClosed =
+      selectedNote.status === 'devuelta' ||
+      ((selectedNote.status === 'aprobada' || selectedNote.status === 'parcial') &&
+        pendingItems.length === 0 &&
+        readyToEmitItems.length === 0);
 
     const totalRequested = items.reduce(
       (s, it) => s + (Number(it.requested_qty) || 0) * (Number(it.requested_unit_price) || 0),
@@ -1050,7 +1056,7 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
     }, 0);
 
     const statusInfo = STATUS_META[selectedNote.status] || STATUS_META.por_revisar;
-    const needsStep04Emission = isClosed && approvedItems.length > 0 && !noteHasEmittedPOs;
+    const needsStep04Emission = readyToEmitItems.length > 0 && !noteHasEmittedPOs && (selectedNote.status === 'aprobada' || selectedNote.status === 'parcial');
 
     return (
       <div className="space-y-5">
@@ -1275,6 +1281,7 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                       : (Number(edit.approvedQty) || 0) * (Number(edit.approvedUnitPrice) || 0);
                   const quotesCount = it.quotes?.length || 0;
                   const isMissingReason = missingReasonItemId === it.id;
+                  const isRowLocked = Boolean(it.purchase_order_id) || isClosed;
 
                   return (
                     <tr
@@ -1355,7 +1362,7 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                           type="number"
                           min={0}
                           step="any"
-                          disabled={isClosed}
+                          disabled={isRowLocked}
                           value={edit.approvedQty}
                           onChange={e =>
                             updateItemEdit(it.id, {
@@ -1371,7 +1378,7 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                           type="number"
                           min={0}
                           step="any"
-                          disabled={isClosed}
+                          disabled={isRowLocked}
                           value={edit.approvedUnitPrice}
                           onChange={e =>
                             updateItemEdit(it.id, {
@@ -1390,7 +1397,7 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            disabled={isClosed || decideItem.isPending}
+                            disabled={isRowLocked || decideItem.isPending}
                             onClick={() => handleDecide(it, 'aprobado')}
                             className={`flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors disabled:opacity-50 ${
                               it.decision === 'aprobado'
@@ -1402,7 +1409,7 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                           </button>
                           <button
                             type="button"
-                            disabled={isClosed || decideItem.isPending}
+                            disabled={isRowLocked || decideItem.isPending}
                             onClick={() => handleDecide(it, 'rechazado')}
                             className={`flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors disabled:opacity-50 ${
                               it.decision === 'rechazado'
@@ -1421,10 +1428,27 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                             notesInputRefs.current[it.id] = el;
                           }}
                           type="text"
-                          disabled={isClosed}
+                          disabled={isRowLocked}
                           value={edit.purchaseNotes}
                           onChange={e => updateItemEdit(it.id, { purchaseNotes: e.target.value })}
-                          placeholder="Proveedor, marca, aclaración o motivo..."
+                          onBlur={() => {
+                            if (isRowLocked) return;
+                            const trimmed = edit.purchaseNotes.trim();
+                            const prev = (it.purchase_notes || '').trim();
+                            if (trimmed !== prev && it.decision === 'pendiente') {
+                              updateItemNotes
+                                .mutateAsync({
+                                  noteId: selectedNote.id,
+                                  noteCurrentStatus: selectedNote.status,
+                                  itemId: it.id,
+                                  purchaseNotes: trimmed,
+                                  reviewedBy: profile?.full_name || profile?.email || 'Compras',
+                                })
+                                .then(() => toast.success('Comentario guardado para Logística.'))
+                                .catch(() => {});
+                            }
+                          }}
+                          placeholder="Proveedor, marca, estado pendiente o motivo..."
                           className={`w-full px-2.5 py-1.5 rounded-lg border text-xs bg-white disabled:bg-slate-50 disabled:text-slate-500 focus:outline-none focus:ring-2 ${
                             isMissingReason
                               ? 'border-rose-400 ring-2 ring-rose-200 placeholder:text-rose-400'
@@ -1460,21 +1484,25 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                   <strong className="text-slate-900 tabular-nums">
                     {items.length - pendingItems.length} / {items.length}
                   </strong>{' '}
-                  ítems · Monto aprobado actual:{' '}
+                  ítems · Monto aprobado:{' '}
                   <strong className="text-emerald-700 tabular-nums">{formatARS(totalApproved)}</strong>
+                  {pendingItems.length > 0 && readyToEmitItems.length > 0 && (
+                    <span className="ml-2 text-amber-700 font-semibold">
+                      · Podés emitir OC de los {readyToEmitItems.length} aprobados y dejar {pendingItems.length} pendiente{pendingItems.length !== 1 ? 's' : ''}.
+                    </span>
+                  )}
                 </div>
 
-                {approvedItems.length > 0 ? (
+                {readyToEmitItems.length > 0 ? (
                   <button
                     type="button"
-                    disabled={pendingItems.length > 0}
                     onClick={() => openStep04(selectedNote)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-ecar-blue text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-45 disabled:cursor-not-allowed shadow-xs transition-colors shrink-0"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-ecar-blue text-white text-xs font-bold hover:bg-blue-700 shadow-xs transition-colors shrink-0"
                   >
                     <FileSignature size={14} />
-                    Continuar a generar OC ({approvedItems.length}) &rarr;
+                    Emitir OC de aprobados ({readyToEmitItems.length}) &rarr;
                   </button>
-                ) : (
+                ) : approvedItems.length === 0 ? (
                   <button
                     type="button"
                     disabled={pendingItems.length > 0 || finalizeReview.isPending}
@@ -1483,6 +1511,10 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                   >
                     Cerrar y devolver nota a Logística
                   </button>
+                ) : (
+                  <span className="text-xs font-semibold text-amber-700">
+                    Quedan {pendingItems.length} ítem{pendingItems.length !== 1 ? 's' : ''} pendiente{pendingItems.length !== 1 ? 's' : ''} por resolver
+                  </span>
                 )}
               </>
             )}
@@ -1671,12 +1703,16 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                   const decidedCount = items.filter(i => i.decision !== 'pendiente').length;
                   const st = STATUS_META[n.status] || STATUS_META.por_revisar;
                   const orig = ORIGIN_META[n.origin_type] || ORIGIN_META.nota_semanal;
+                  const pendingItemsCount = items.filter(i => i.decision === 'pendiente').length;
+                  const unemittedApprovedCount = items.filter(
+                    i => i.decision === 'aprobado' && !i.purchase_order_id
+                  ).length;
+                  const unresolvedCount = pendingItemsCount + unemittedApprovedCount;
                   const isClosed =
-                    n.status === 'aprobada' || n.status === 'parcial' || n.status === 'devuelta';
+                    n.status === 'devuelta' ||
+                    ((n.status === 'aprobada' || n.status === 'parcial') && unresolvedCount === 0);
                   const hasPendingEmission =
-                    isClosed &&
-                    items.some(i => i.decision === 'aprobado') &&
-                    !hasEmittedPOs(n);
+                    unemittedApprovedCount > 0 && !hasEmittedPOs(n) && pendingItemsCount === 0;
 
                   return (
                     <tr key={n.id} className="hover:bg-slate-50/70 transition-colors">
@@ -1730,6 +1766,11 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                               Falta emitir OC
                             </span>
                           )}
+                          {pendingItemsCount > 0 && (
+                            <span className="text-[10px] font-bold text-amber-700">
+                              {pendingItemsCount} ítem{pendingItemsCount !== 1 ? 's' : ''} pendiente{pendingItemsCount !== 1 ? 's' : ''}
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
@@ -1737,13 +1778,15 @@ export const PurchasesInboxModule: React.FC<PurchasesInboxModuleProps> = ({ onNa
                           type="button"
                           onClick={() => openNoteReview(n)}
                           className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                            isClosed && !hasPendingEmission
+                            isClosed
                               ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                               : 'bg-ecar-blue text-white hover:bg-blue-700 shadow-2xs'
                           }`}
                         >
                           {hasPendingEmission ? (
                             <>Emitir OC</>
+                          ) : pendingItemsCount > 0 && hasEmittedPOs(n) ? (
+                            <>Resolver pend.</>
                           ) : isClosed ? (
                             <>
                               <Eye size={13} /> Ver
